@@ -645,6 +645,16 @@ h3.dsp{font-size:22px}
 .btn.tiny{min-height:32px;padding:0 11px;font-size:12px}
 .seg.tiny button{min-height:32px;font-size:12px;padding:0 9px}
 
+/* the change feed: who, what, when -- three columns, scannable at arm length */
+.feed{display:flex;flex-direction:column;gap:3px;margin-top:9px}
+.fr{display:flex;align-items:baseline;gap:7px;padding:6px 8px;border-radius:var(--r-s);
+  background:rgba(255,255,255,.03);border:1px solid var(--line-2);font-size:12.5px}
+.fr.mine{background:rgba(46,125,247,.10);border-color:rgba(46,125,247,.34)}
+.fr .fw{font-family:var(--disp);font-size:13px;font-weight:800;text-transform:uppercase;
+  letter-spacing:.03em;flex:0 0 auto}
+.fr .ft{flex:1 1 auto;color:var(--ink-2)}
+.fr .fa{flex:0 0 auto;font-size:10.5px;color:var(--ink-3);white-space:nowrap}
+
 </style>
 </head>
 <body>
@@ -2195,7 +2205,10 @@ const DEFAULT_STATE = {
   quarters: {},          // pid -> [q1,q2,q3,q4] booleans, min-play tracking
   dLineup: {},           // defensive slot -> pid
   games: [],             // see ui-game.js — one entry per game, newest last
-  liveGame: null         // id of the game being tracked right now, or null
+  liveGame: null,        // id of the game being tracked right now, or null
+  coach: null,           // who is holding THIS phone — set once, names his edits
+  edits: [],             // the change journal, newest last. See journal().
+  net: null              // {url,key,team} once a backend is configured
 };
 
 let STATE = null;
@@ -2243,6 +2256,77 @@ function save(){
 }
 function reset(){ STATE = JSON.parse(JSON.stringify(DEFAULT_STATE)); STATE.lineups.base = Object.assign({}, BASE_LINEUP); STATE.primaries = Object.assign({}, LEARNS); STATE.seed = LINEUP_SEED; save(); }
 
+/* ===== the change journal =====
+   Three coaches, three phones. The thing that was actually missing was not sync
+   for its own sake — it was being able to see WHO moved WHOM and WHEN. A lineup
+   that silently differs from the one in your hand is worse than no sharing at
+   all, because you find out at kickoff.
+
+   So every edit to the eight is recorded as a sentence-shaped fact rather than a
+   diff, kept locally, carried in a setup link, and (once a backend is
+   configured) pushed and pulled between phones. Capped, because a coach fiddling
+   on the drive to a game should not push a thousand rows.
+
+   `at` is a wall-clock stamp from the device that made the edit. Clocks between
+   phones are not synchronised, so this orders a feed for a human to read — it is
+   deliberately NOT used to resolve conflicts. */
+const EDIT_CAP = 80;
+function coachName(){ const c = load().coach; return (c && c.name) || ''; }
+function setCoachName(n){
+  const S = load();
+  S.coach = { name: String(n || '').slice(0, 24), id: (S.coach && S.coach.id) || rid() };
+  save();
+}
+function rid(){ return Math.random().toString(36).slice(2, 9); }
+
+function journal(kind, detail){
+  const S = load();
+  const e = Object.assign({
+    id: rid(),
+    who: coachName() || 'Someone',
+    at: Date.now(),
+    kind: kind
+  }, detail);
+  S.edits.push(e);
+  if(S.edits.length > EDIT_CAP) S.edits = S.edits.slice(-EDIT_CAP);
+  return e;
+}
+/* Merge edits arriving from another phone. Keyed by id so the same edit applied
+   twice — a link opened, then the same change pulled from the backend — does not
+   show up as two changes. */
+function journalMerge(list){
+  if(!Array.isArray(list) || !list.length) return 0;
+  const S = load();
+  const have = {}; S.edits.forEach(e => { have[e.id] = 1; });
+  let added = 0;
+  list.forEach(e => {
+    if(!e || !e.id || have[e.id]) return;
+    S.edits.push(e); have[e.id] = 1; added++;
+  });
+  S.edits.sort((a,b) => (a.at||0) - (b.at||0));
+  if(S.edits.length > EDIT_CAP) S.edits = S.edits.slice(-EDIT_CAP);
+  if(added) save();
+  return added;
+}
+function editsSince(t){ return load().edits.filter(e => (e.at||0) > (t||0)); }
+
+/* The feed line a coach reads. Built from the stored fact rather than saved as
+   text, so a boy renamed later still reads correctly. */
+function editSentence(e){
+  const who = n => { const p = PLAYER_BY_ID[n]; return p ? p.first : (n ? '?' : 'nobody'); };
+  if(e.kind === 'lineup' || e.kind === 'defense'){
+    const side = e.kind === 'defense' ? ' on defence' : '';
+    if(e.prev && e.pid) return e.who + ' put ' + who(e.pid) + ' at ' + e.slot
+      + side + ', in for ' + who(e.prev);
+    if(e.pid) return e.who + ' put ' + who(e.pid) + ' at ' + e.slot + side;
+    return e.who + ' took ' + who(e.prev) + ' out of ' + e.slot + side;
+  }
+  if(e.kind === 'trade') return e.who + ' swapped ' + who(e.a) + ' and ' + who(e.b);
+  if(e.kind === 'learns') return e.who + ' set ' + who(e.pid) + ' to learn ' + e.slot;
+  if(e.kind === 'play') return e.who + ' changed the lineup for play ' + e.n;
+  return e.who + ' changed something';
+}
+
 /* ---- lineups ---- */
 function lineupFor(n){
   const S = load();
@@ -2275,14 +2359,24 @@ function starterAt(pid, n){
   return (who && who !== pid) ? PLAYER_BY_ID[who] : null;
 }
 
-function setPrimary(pid, slot){ const S = load(); S.primaries[pid] = slot; save(); }
+function setPrimary(pid, slot){
+  const S = load();
+  if(S.primaries[pid] === slot) return;
+  S.primaries[pid] = slot; journal('learns', {pid:pid, slot:slot}); save();
+}
 
 function setSlot(n, slot, pid){
   const S = load();
-  if(n === 'base'){ S.lineups.base[slot] = pid; }
-  else {
+  if(n === 'base'){
+    const prev = S.lineups.base[slot];
+    if(prev === pid) return;
+    S.lineups.base[slot] = pid;
+    journal('lineup', {slot:slot, pid:pid, prev:prev || ''});
+  } else {
     S.lineups.byPlay[n] = S.lineups.byPlay[n] || {};
+    if(S.lineups.byPlay[n][slot] === pid) return;
     S.lineups.byPlay[n][slot] = pid;
+    journal('play', {n:n, slot:slot, pid:pid});
   }
   save();
 }
@@ -2303,8 +2397,10 @@ function setBaseSlot(slot, pid){
   /* if he is already somewhere, the man he displaces takes his old spot */
   const prev = SLOT_ORDER.find(k => S.lineups.base[k] === pid);
   const out = S.lineups.base[slot];
+  if(out === pid) return;
   S.lineups.base[slot] = pid;
   if(prev && prev !== slot) S.lineups.base[prev] = out || '';
+  journal('lineup', {slot:slot, pid:pid, prev:out || ''});
   save();
 }
 function dLineupGet(){
@@ -2317,8 +2413,10 @@ function setDSlot(slot, pid){
   const keys = D_SLOTS.map(s => s.k);
   const prev = keys.find(k => m[k] === pid);
   const out = m[slot];
+  if(out === pid) return;
   m[slot] = pid;
   if(prev && prev !== slot) m[prev] = out || '';
+  journal('defense', {slot:slot, pid:pid, prev:out || ''});
   save();
 }
 
@@ -2543,6 +2641,16 @@ function syncPayload(){
   if(Object.keys(ov).length) o.o = ov;
   if(S.gamePlan && (S.gamePlan.opponent || S.gamePlan.date || (S.gamePlan.plays || []).length)) o.g = S.gamePlan;
   if(Array.isArray(S.unlocked)) o.u = S.unlocked;
+  /* the last few journal entries ride along, so the coach who opens the link is
+     told "Taylor put Warren at LG" rather than being handed a silent diff */
+  /* The backend config rides along so the other two coaches never paste a URL
+     or a key. Anyone holding this link can write to the team's rows — which is
+     the same trust as handing them the lineup, and these links go between three
+     coaches by text message. */
+  if(S.net && S.net.url) o.net = { url:S.net.url, key:S.net.key, team:S.net.team };
+  if(S.edits && S.edits.length) o.j = S.edits.slice(-14).map(e => {
+    const c = Object.assign({}, e); delete c.pushed; return c;
+  });
   const r = {};
   PLAYERS.forEach(x => {
     const z = ROSTER0[x.id]; if(!z) return;
@@ -2567,6 +2675,8 @@ function syncSummary(o){
   if(o.p) bits.push(Object.keys(o.p).length + ' learning position' + (Object.keys(o.p).length>1?'s':''));
   if(o.g) bits.push('game plan' + (o.g.opponent ? ' vs ' + o.g.opponent : ''));
   if(o.r) bits.push(Object.keys(o.r).length + ' number/colour change' + (Object.keys(o.r).length>1?'s':''));
+  if(o.j && o.j.length) bits.push(o.j.length + ' logged change' + (o.j.length>1?'s':''));
+  if(o.net) bits.push('live sharing setup');
   return bits.length ? bits.join(' · ') : 'nothing different from the shipped setup';
 }
 function syncParse(raw){
@@ -2599,6 +2709,10 @@ function syncApply(o){
   if(o.g) S.gamePlan = { opponent:String(o.g.opponent||''), date:String(o.g.date||''),
                          plays:(o.g.plays||[]).filter(n=>PLAYS_BY_N[n]) };
   if(Array.isArray(o.u)) S.unlocked = o.u.filter(n=>PLAYS_BY_N[n]);
+  /* routed through the same validator as the form, so a mangled link cannot
+     half-configure a phone */
+  if(o.net && !syncNetConfigured()) syncNetSave(o.net);
+  if(Array.isArray(o.j)) journalMerge(o.j);
   if(o.r) Object.keys(o.r).forEach(id => {
     const p = PLAYER_BY_ID[id]; if(!p) return;
     const num = o.r[id][0], col = o.r[id][1];
@@ -2627,6 +2741,192 @@ function syncFromHash(){
   PENDING_SYNC = syncParse(h) || 'bad';
   try{ history.replaceState({name:'doors'}, '', location.pathname + location.search); }catch(e){}
   return true;
+}
+
+
+/* ---- net.js ---- */
+/* ===== sharing the lineup between the coaches' phones =====
+   One narrow interface with two implementations behind it:
+
+     LOOPBACK  in-page, used by the test sweep. Two "phones" in one tab, so the
+               whole push/pull/merge path is exercised for real without a server.
+     SUPABASE  the live one. REST for reading and writing rows, and Realtime for
+               the push so a change lands on the other phones within a second.
+
+   Everything above this file only ever calls NET.*, so the app behaves
+   identically with no backend configured: local edits, a readable history, and
+   setup links. Configure it and the same history simply arrives from the others
+   as well. Nothing here is required for the app to work at a field with no
+   signal — that was the original constraint and it still holds.
+
+   IMPORTANT: the Supabase path is written against PostgREST's documented shape
+   but has NOT been exercised against a live project yet. The loopback path is
+   fully tested. Treat SUPABASE as unverified until it has run once for real. */
+
+const NET = (function(){
+  let MODE = 'off';               // 'off' | 'loopback' | 'supabase'
+  let CFG  = null;                // {url, key, team}
+  let subs = [];
+  let LOOP = { rows: [] };        // loopback's stand-in for the table
+  let lastErr = null;
+  let pulling = false;
+
+  function fire(rows){ subs.forEach(fn => { try{ fn(rows); }catch(e){} }); }
+
+  function configure(cfg){
+    if(!cfg || !cfg.url || !cfg.key || !cfg.team){ MODE = 'off'; CFG = null; return false; }
+    CFG = { url: String(cfg.url).replace(/\/+$/, ''), key: cfg.key, team: String(cfg.team) };
+    MODE = 'supabase';
+    return true;
+  }
+  function useLoopback(){ MODE = 'loopback'; CFG = { team:'test' }; LOOP = { rows: [] }; }
+  function reset(){ MODE = 'off'; CFG = null; subs = []; LOOP = { rows: [] }; lastErr = null; }
+  function mode(){ return MODE; }
+  function enabled(){ return MODE !== 'off'; }
+  function error(){ return lastErr; }
+
+  /* ---- push: send my new edits ---- */
+  function push(edits){
+    if(!enabled() || !edits || !edits.length) return Promise.resolve(0);
+    const rows = edits.map(e => ({ team: CFG.team, edit_id: e.id, at: e.at, body: e }));
+    if(MODE === 'loopback'){
+      const have = {}; LOOP.rows.forEach(r => { have[r.edit_id] = 1; });
+      const fresh = rows.filter(r => !have[r.edit_id]);
+      LOOP.rows = LOOP.rows.concat(fresh);
+      fire(fresh.map(r => r.body));
+      return Promise.resolve(fresh.length);
+    }
+    return fetch(CFG.url + '/rest/v1/edits?on_conflict=edit_id', {
+      method: 'POST',
+      headers: {
+        'apikey': CFG.key, 'Authorization': 'Bearer ' + CFG.key,
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=ignore-duplicates,return=minimal'
+      },
+      body: JSON.stringify(rows)
+    }).then(r => {
+      if(!r.ok) throw new Error('push ' + r.status);
+      lastErr = null; return rows.length;
+    }).catch(e => { lastErr = e.message; return 0; });
+  }
+
+  /* ---- pull: everything I have not seen ---- */
+  function pull(since){
+    if(!enabled()) return Promise.resolve([]);
+    if(MODE === 'loopback'){
+      return Promise.resolve(LOOP.rows.filter(r => r.at > (since||0)).map(r => r.body));
+    }
+    if(pulling) return Promise.resolve([]);
+    pulling = true;
+    const q = '/rest/v1/edits?team=eq.' + encodeURIComponent(CFG.team)
+            + '&at=gt.' + (since||0) + '&order=at.asc&select=body';
+    return fetch(CFG.url + q, {
+      headers: { 'apikey': CFG.key, 'Authorization': 'Bearer ' + CFG.key }
+    }).then(r => {
+      if(!r.ok) throw new Error('pull ' + r.status);
+      return r.json();
+    }).then(rows => {
+      lastErr = null;
+      return (rows || []).map(r => r.body).filter(Boolean);
+    }).catch(e => { lastErr = e.message; return []; })
+      .then(v => { pulling = false; return v; });
+  }
+
+  function subscribe(fn){ subs.push(fn); return () => { subs = subs.filter(x => x !== fn); }; }
+
+  /* Loopback only: pretend to be the other coach's phone. */
+  function _asOther(edits){
+    const have = {}; LOOP.rows.forEach(r => { have[r.edit_id] = 1; });
+    const rows = edits.filter(e => !have[e.id])
+      .map(e => ({ team:'test', edit_id:e.id, at:e.at, body:e }));
+    LOOP.rows = LOOP.rows.concat(rows);
+    fire(rows.map(r => r.body));
+    return rows.length;
+  }
+
+  return { configure, useLoopback, reset, mode, enabled, error,
+           push, pull, subscribe, _asOther };
+})();
+
+/* ---- the app's side of it ----
+   Local edits are the source of truth for this phone and are never blocked on
+   the network: they are written and shown immediately, and pushed afterwards.
+   Anything that arrives is merged into the journal by id, so the same change
+   cannot appear twice however it got here. */
+let SYNC_SEEN = 0;
+let SYNC_ON_CHANGE = null;
+
+function syncNetConfigured(){
+  const S = load();
+  return !!(S.net && S.net.url && S.net.key && S.net.team);
+}
+/* Store only a config that is actually usable. A half-filled one used to be
+   written anyway, which left the panel reporting "connected" with no fields to
+   correct it and no way back — worse than refusing it outright. */
+function netCfgOk(c){
+  return !!(c && typeof c.url === 'string' && /^https:\/\/[^\s]+$/.test(c.url.trim())
+            && typeof c.key === 'string' && c.key.trim().length >= 40
+            && typeof c.team === 'string' && c.team.trim().length >= 8);
+}
+function syncNetSave(cfg){
+  const S = load();
+  if(cfg == null){ S.net = null; save(); NET.reset(); return false; }
+  if(!netCfgOk(cfg)) return false;              // leave whatever was there alone
+  S.net = { url:cfg.url.trim(), key:cfg.key.trim(), team:cfg.team.trim() };
+  save();
+  return syncNetStart();
+}
+function syncNetStart(){
+  const S = load();
+  if(!netCfgOk(S.net)){ NET.reset(); return false; }
+  const ok = NET.configure(S.net);
+  if(ok) syncPump();
+  return ok;
+}
+/* Push what is mine, pull what is theirs. Called on entering Coach mode, after
+   an edit, and on an interval — a football sideline has patchy signal, so this
+   is retried rather than assumed. */
+function syncPump(){
+  if(!NET.enabled()) return Promise.resolve(0);
+  const mine = load().edits.filter(e => !e.pushed);
+  return NET.push(mine)
+    .then(() => { mine.forEach(e => { e.pushed = 1; }); save(); })
+    .then(() => NET.pull(SYNC_SEEN))
+    .then(rows => {
+      if(!rows.length) return 0;
+      const added = journalMerge(rows);
+      rows.forEach(r => { if(r.at > SYNC_SEEN) SYNC_SEEN = r.at; });
+      if(added) syncApplyRemote(rows);
+      return added;
+    });
+}
+/* Apply the lineup facts the others recorded. Last-writer-wins per slot, ordered
+   by the stamp on the edit — crude, and correct for this problem: three adults
+   who can see each other, editing eight slots. Anything cleverer would be
+   guessing at intent nobody actually has. */
+function syncApplyRemote(rows){
+  const S = load();
+  let touched = false;
+  rows.slice().sort((a,b)=>(a.at||0)-(b.at||0)).forEach(e => {
+    if(e.kind === 'lineup' && SLOT_ORDER.indexOf(e.slot) > -1){
+      if(e.pid === '' || PLAYER_BY_ID[e.pid]){ S.lineups.base[e.slot] = e.pid; touched = true; }
+    } else if(e.kind === 'defense'){
+      const m = dLineupGet();
+      if(D_SLOTS.some(x=>x.k===e.slot) && (e.pid === '' || PLAYER_BY_ID[e.pid])){
+        m[e.slot] = e.pid; touched = true; }
+    } else if(e.kind === 'learns' && PLAYER_BY_ID[e.pid] && SLOT_ORDER.indexOf(e.slot) > -1){
+      S.primaries[e.pid] = e.slot; touched = true;
+    } else if(e.kind === 'trade'){
+      swapInLineup(S.lineups.base, e.a, e.b); touched = true;
+    }
+  });
+  if(touched){
+    /* a synced lineup is the coaches' agreed one and must survive the seed push */
+    S.seed = Math.max(S.seed || 0, LINEUP_SEED);
+    save();
+    if(SYNC_ON_CHANGE) try{ SYNC_ON_CHANGE(); }catch(e){}
+  }
+  return touched;
 }
 
 
@@ -3960,7 +4260,9 @@ function cSwap(host, repaint){
     if(!aPid && !bPid) return false;
     if(aSlot && bSlot){
       const m = SWAP_SIDE === 'off' ? load().lineups.base : dLineupGet();
-      m[aSlot] = bPid || ''; m[bSlot] = aPid || ''; save(); return true;
+      m[aSlot] = bPid || ''; m[bSlot] = aPid || '';
+      journal('trade', {a:aPid, b:bPid, side:SWAP_SIDE});
+      save(); return true;
     }
     if(bSlot && aPid){ commit(aPid, bSlot); return true; }
     if(aSlot && bPid){ commit(bPid, aSlot); return true; }
@@ -4069,8 +4371,65 @@ function revealSync(host, link){
   if(!box || !ta) return;
   box.hidden = false; ta.value = link; ta.focus(); ta.select();
 }
+/* "x minutes ago" rather than a timestamp: on a sideline the only thing that
+   matters about a change is whether it just happened. */
+function ago(t){
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if(s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if(m < 60) return m + (m === 1 ? ' min ago' : ' mins ago');
+  const h = Math.round(m / 60);
+  if(h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+  const d = Math.round(h / 24);
+  return d + (d === 1 ? ' day ago' : ' days ago');
+}
+
+/* The whole point of the exercise: WHO moved WHOM, and when. Rendered from the
+   stored facts, so it stays correct if a boy's number or colour changes later. */
+function cActivity(host, repaint, limit){
+  const S = load();
+  const list = S.edits.slice().sort((a,b)=>(b.at||0)-(a.at||0)).slice(0, limit || 12);
+  const me = coachName();
+  host.insertAdjacentHTML('beforeend',
+    '<div class="card"><div class="row" style="justify-content:space-between;align-items:center">'
+    + '<p class="lbl" style="margin:0">Who changed what</p>'
+    + (NET.enabled()
+        ? '<span class="pill ok">sharing on</span>'
+        : '<span class="pill">this phone only</span>')
+    + '</div>'
+    + (list.length
+      ? '<div class="feed">' + list.map(e =>
+          '<div class="fr'+(e.who === me ? ' mine' : '')+'">'
+          + '<span class="fw">'+esc2(e.who)+'</span>'
+          + '<span class="ft">'+esc2(editSentence(e).replace(e.who + ' ', ''))+'</span>'
+          + '<span class="fa">'+esc2(ago(e.at))+'</span></div>').join('') + '</div>'
+      : '<p class="tiny muted" style="margin:8px 0 0">No changes yet. Move a boy in '
+        + '<b>Swap</b> and it shows up here.</p>')
+    + (NET.enabled() ? '' : '<p class="tiny muted" style="margin:11px 0 0">'
+        + 'Changes the other coaches make will appear here too once sharing is set up.</p>')
+    + '</div>');
+}
+
 function cLineup(host, repaint){
   const S = load(), base = S.lineups.base;
+  if(!coachName()){
+    host.insertAdjacentHTML('beforeend',
+      '<div class="card" style="border-color:#2E7DF7"><p class="lbl">Who is on this phone?</p>'
+      + '<p class="tiny muted" style="margin:6px 0 10px">So the other coaches can see who '
+      + 'moved who. Just a first name.</p>'
+      + '<div class="row" style="gap:7px;flex-wrap:wrap">'
+      + ['Vince','Taylor','Justin'].map(n =>
+          '<button class="btn" data-whoami="'+n+'">'+n+'</button>').join('')
+      + '</div>'
+      + '<input class="inp" data-whoother placeholder="Someone else" '
+      + 'style="width:100%;margin-top:9px">'
+      + '<button class="btn" style="margin-top:8px" data-whosave>Save</button></div>');
+    on(host,'[data-whoami]','click',(e,t)=>{ setCoachName(t.dataset.whoami); repaint(); });
+    on(host,'[data-whosave]','click',()=>{
+      const v = host.querySelector('[data-whoother]').value.trim();
+      if(v){ setCoachName(v); repaint(); }
+    });
+  }
   /* A setup link was just opened. Show it before anything else on the screen,
      because the coach tapped a link and is waiting to find out what it does. */
   const pend = pendingSync();
@@ -4108,6 +4467,59 @@ function cLineup(host, repaint){
     + '<p class="tiny muted" style="margin-top:11px">Rotating: '
     + (off.length ? esc2(off.map(p=>p.first).join(', ')) : 'nobody') + '</p></div>');
   on(host,'[data-slot]','change',(e,t)=>{ setSlot('base', t.dataset.slot, t.value); repaint(); });
+
+  cActivity(host, repaint, 8);
+
+  /* Backend setup. Only the FIRST coach does this; he then sends a setup link
+     and the others are configured by opening it, because asking three people to
+     paste a URL and a key correctly on a phone is asking for one of them to be
+     silently out of sync all season. */
+  const net = load().net;
+  host.insertAdjacentHTML('beforeend',
+    '<details class="card"'+(net?'':'')+'><summary style="cursor:pointer;list-style:none">'
+    + '<p class="lbl" style="display:inline">Live sharing '
+    + (net ? '&middot; on' : '&middot; not set up') + '</p></summary>'
+    + '<div style="margin-top:11px">'
+    + (net
+        ? '<p class="tiny muted" style="margin:0 0 10px">Connected. Changes you make go to '
+          + 'the other coaches, and theirs come to you. Team code <b>'+esc2(net.team)+'</b>.'
+          + (NET.error() ? '<br><span class="pill warn">last try failed: '+esc2(NET.error())+'</span>' : '')
+          + '</p>'
+          + '<div class="row" style="gap:7px;flex-wrap:wrap">'
+          + '<button class="btn go" data-netsync>Check for changes</button>'
+          + '<button class="btn" data-netoff>Turn off</button></div>'
+        : '<p class="tiny muted" style="margin:0 0 10px">One coach sets this up, then sends a '
+          + 'setup link — the others just tap it. Paste the two values from your Supabase '
+          + 'project (Settings &rarr; API). The <b>anon</b> key, not the service key.</p>'
+          + '<input class="inp" data-neturl placeholder="Project URL (https://....supabase.co)" '
+          + 'style="width:100%;margin-bottom:7px;font-size:12px">'
+          + '<textarea class="inp" data-netkey rows="2" placeholder="anon public key" '
+          + 'style="width:100%;margin-bottom:9px;font-size:11px"></textarea>'
+          + '<button class="btn go" data-neton>Turn on sharing</button>')
+    + '</div></details>');
+  on(host,'[data-neton]','click',()=>{
+    const url = host.querySelector('[data-neturl]').value.trim();
+    const key = host.querySelector('[data-netkey]').value.trim();
+    if(!/^https:\/\/[^\s]+$/.test(url)){ alert('That does not look like a project URL.'); return; }
+    if(key.length < 40){ alert('That key looks too short — copy the whole anon key.'); return; }
+    if(/service_role/.test(key)){
+      alert('That is the service key. It bypasses all security and must not go in the app. '
+        + 'Use the anon public key.'); return;
+    }
+    /* the team code doubles as the shared secret: it is what separates this
+       team's rows from anyone else's, so it is generated long rather than typed */
+    syncNetSave({ url:url, key:key, team:'cb-' + rid() + rid() });
+    repaint();
+  });
+  on(host,'[data-netoff]','click',()=>{
+    if(confirm('Stop sharing on this phone? Your lineup stays as it is.')){
+      syncNetSave(null); repaint(); }
+  });
+  on(host,'[data-netsync]','click',(e,t)=>{
+    t.textContent = 'Checking...';
+    syncPump().then(n=>{ t.textContent = n ? n + ' new' : 'Up to date';
+      setTimeout(repaint, 900); });
+  });
 
   /* Sync. Three coaches on three phones with no server between them, so the
      handoff is a link: whoever made the change sends it, the others tap it. */
@@ -4600,11 +5012,25 @@ function boot(){
       setFieldView:setFieldView, fieldView:fieldView, stopAllViews:stopAllViews,
       frameCaption:frameCaption, staticFrame:staticFrame,
       syncCode:syncCode, syncParse:syncParse, syncApply:syncApply, syncPayload:syncPayload,
+      NET:NET, syncPump:syncPump, syncNetSave:syncNetSave, journal:journal,
+      journalMerge:journalMerge, editSentence:editSentence, setCoachName:setCoachName,
+      coachName:coachName, setBaseSlot:setBaseSlot, setDSlot:setDSlot,
       syncFromHash:syncFromHash, pendingSync:pendingSync, syncSummary:syncSummary };
   }
 
   loadRoster();
   load();
+  /* If a backend is configured, start it and check for the other coaches'
+     changes now and then. A sideline has patchy signal, so this retries on an
+     interval rather than assuming the first attempt landed. */
+  try{
+    if(syncNetStart()){
+      setInterval(()=>{ syncPump().catch(()=>{}); }, 20000);
+      document.addEventListener('visibilitychange', ()=>{
+        if(!document.hidden) syncPump().catch(()=>{});
+      });
+    }
+  }catch(e){}
   /* A setup link texted from another coach's phone. Nothing is applied yet —
      this only decides which screen opens, so the coach sees what he is
      accepting before his lineup moves. */
