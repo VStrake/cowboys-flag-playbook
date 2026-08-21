@@ -358,6 +358,37 @@ h3.dsp{font-size:22px}
 .stepbtns .btn{font-size:22px}
 
 /* swap: big two-tap targets, the fastest screen in the app */
+/* drag-to-arrange lineup. touch-action:none on the rows is what makes a drag a
+   drag on iOS — without it Safari claims the gesture as a scroll and the boy
+   never moves. The list is sized to fit an iPhone without scrolling so giving
+   up scroll inside it costs nothing. */
+.alist{display:flex;flex-direction:column;gap:4px}
+.arow{display:flex;align-items:center;gap:9px;padding:3px 10px 3px 7px;min-height:44px;
+  border-radius:var(--r-m);background:var(--card);border:2px solid var(--line-2);
+  box-shadow:var(--shadow-1);touch-action:none;user-select:none;-webkit-user-select:none;
+  transition:border-color .12s var(--ease),background .12s var(--ease),transform .12s var(--ease)}
+.arow .apos{font-family:var(--disp);font-size:13px;font-weight:800;letter-spacing:.09em;
+  color:var(--ink-3);min-width:26px;text-align:center;flex:0 0 auto}
+.arow .afig{width:32px;height:39px;flex:0 0 auto;display:block;overflow:visible}
+.arow b{font-family:var(--disp);font-size:19px;font-weight:800;text-transform:uppercase;
+  line-height:1;flex:1 1 auto}
+.arow .anum{font-family:var(--disp);font-size:14px;font-weight:800;color:var(--ink-3);flex:0 0 auto}
+.arow .amt{font-size:11.5px;color:var(--ink-3);flex:1 1 auto}
+.arow .agrip{display:flex;flex-direction:column;gap:3px;padding:0 2px;flex:0 0 auto}
+.arow .agrip i{display:block;width:15px;height:2px;border-radius:2px;background:var(--line-2)}
+.arow.empty{border-style:dashed;background:transparent}
+.astrip{display:flex;gap:6px;align-items:stretch}
+.arow.mini{flex-direction:column;justify-content:center;gap:1px;min-height:0;
+  padding:5px 4px 6px;flex:1 1 0;min-width:0}
+.arow.mini .afig{width:30px;height:37px}
+.arow.mini b{font-size:14px;flex:0 0 auto;text-align:center;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.arow.pick{border-color:var(--silver-lt);background:rgba(179,191,196,.16)}
+.arow.lift{opacity:.32}
+.arow.over{border-color:var(--silver-lt);background:rgba(179,191,196,.22);transform:scale(1.015)}
+.arow.ghost{box-shadow:0 14px 34px rgba(0,0,0,.55);border-color:var(--silver-lt);
+  background:var(--card);opacity:.97}
+
 .swapgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:9px}
 .swapcell{min-height:104px;border-radius:var(--r-m);background:var(--card);
   border:2px solid var(--line-2);box-shadow:var(--shadow-1);display:flex;
@@ -529,6 +560,33 @@ h3.dsp{font-size:22px}
   .wrap{max-width:600px}
 }
 @media print{ body{background:#fff} .noprint{display:none!important} }
+
+/* ===== pre-snap stances =====
+   Posing by CSS on groups the animator never writes to: it sets the transform
+   ATTRIBUTE on .legs and .fig every frame, so a pose written there would be
+   wiped 60 times a second. transform-box/origin are required or SVG groups
+   rotate about the viewBox origin instead of the boy's own hips.
+   [data-moving] is set by the animator the moment a boy leaves his mark — a
+   lineman still folded into his stance while pulling would look broken. */
+.fld-plr .pose-legs,.fld-plr .pose-arms,.fld-plr .pose-up,.fld-plr .downarm{
+  transform-box:view-box;transform-origin:0 0;transition:transform .18s var(--ease)}
+/* Dialled WAY back from the first attempt. A flat billboard cannot show a body
+   folded away from the camera, so a literal three-point stance just squashed the
+   figure until the legs vanished and it read as broken, not low. What actually
+   works is a modest knee bend and forward lean — enough that a lineman is
+   unmistakably lower and heavier than the quarterback beside him, while both
+   still read as boys. */
+.fld-plr[data-pose="set"]:not([data-moving]) .pose-legs{transform:translateY(-2.6px) scaleY(.88) scaleX(1.1)}
+.fld-plr[data-pose="set"]:not([data-moving]) .pose-up{transform:translateY(2.6px) rotate(-4deg)}
+.fld-plr[data-pose="set"]:not([data-moving]) .pose-arms{transform:translateY(2.2px) rotate(-7deg)}
+.fld-plr[data-pose="ready"]:not([data-moving]) .pose-legs{transform:translateY(-1.2px) scaleY(.95) scaleX(1.04)}
+.fld-plr[data-pose="ready"]:not([data-moving]) .pose-up{transform:translateY(1.2px) rotate(-2deg)}
+.fld-plr[data-pose="ready"]:not([data-moving]) .pose-arms{transform:translateY(1px) rotate(-4deg)}
+.fld-plr[data-pose="qb"]:not([data-moving]) .pose-arms{transform:translateY(.8px) rotate(-2deg)}
+/* the down hand only belongs there while he is actually in the stance */
+.fld-plr[data-moving] .downarm,.fld-plr[data-pose="ready"] .downarm,
+.fld-plr[data-pose="qb"] .downarm{opacity:0}
+.fld-plr .downarm{transition:opacity .14s var(--ease)}
 
 </style>
 </head>
@@ -1025,73 +1083,145 @@ function traitsFor(pid, slot){
    Legs are a third of the height with a stance gap. Cel shaded — every shape
    rimmed in a darker tone of itself, never a white sticker outline. Feet land
    at y=19.5, which is the lift the animator applies. */
-function figure(color, num, front, tr){
+function figure(color, num, front, tr, pose){
   tr = tr || {};
-  const dk = shade(color, -58), lt = shade(color, 30);
+  /* A boy standing bolt upright is the single thing that stops this reading as
+     football. Real linemen are folded over in a three-point stance and backs
+     are coiled. The pose is applied as CSS transforms on groups the animator
+     never writes to — it drives .legs (skew) and .fig (lean) by attribute, so
+     posing has to live one level in from both or they fight each frame. */
+  const set = pose === 'set';
+  const dk = shade(color, -58), md = shade(color, -32), lt = shade(color, 30);
   const ink = isLight(color) ? '#16241C' : '#FFFFFF';
   const numStroke = isLight(color) ? 'rgba(255,255,255,.55)' : 'rgba(0,0,0,.42)';
   const pants = '#EEF1EB', pantEdge = '#A9B2A7';
-  const PAD = 'M-19,-13 L-16,-21.5 L-6.5,-23.5 L6.5,-23.5 L16,-21.5 L19,-13 '
-            + 'L14,-4.5 L-14,-4.5 Z';
+  /* Skin: one deliberately MUTED, desaturated tone for every boy. A figure with
+     no skin at all reads as a mascot costume rather than a child in one, but a
+     realistic complexion would be assigning eleven real children a look none of
+     them chose. Muted and uniform sidesteps that — the jersey colour is the
+     identifier here, and it stays the only thing that varies by boy. */
+  const sk = tr.skin || '#A2917F';
+  const skDk = shade(sk, -34), skLt = shade(sk, 14);
+  const sock = tr.socks ? color : '#2B3740';
+  /* The jersey TAPERS from shoulder to waist. A constant-width torso is what
+     made this read as a barrel with a helmet on it — no shoulder line, no
+     waist, so no body underneath.
+
+     Shoulders ±14, waist ±9.5, and 19 tall. Width is not a free choice — the
+     boy's NAME is printed across this chest and has to fit inside it, which is
+     why the original was 38 wide. But 30 wide by 17 tall was a barrel; the fix
+     is height and a waist, not more width. */
+  const TORSO = 'M-14,-11.6 Q-15.1,-20.4 -9.2,-23.2 Q-4.7,-25.1 0,-25.1 '
+              + 'Q4.7,-25.1 9.2,-23.2 Q15.1,-20.4 14,-11.6 L9.5,-6.4 L-9.5,-6.4 Z';
   return ''
-    // ---- arms first, so the pads overlap them and read as being on top
-    + '<path d="M-17,-19 Q-23,-11 -21.5,-1 L-16.5,-0.5 Q-18,-9 -13.5,-17 Z"'
-    +   ' fill="'+color+'" stroke="'+dk+'" stroke-width="1.4"/>'
-    + '<path d="M17,-19 Q23,-11 21.5,-1 L16.5,-0.5 Q18,-9 13.5,-17 Z"'
-    +   ' fill="'+color+'" stroke="'+dk+'" stroke-width="1.4"/>'
-    + (tr.tape===1 ? '<rect x="-22.5" y="-3.4" width="7" height="2.8" rx="1.4" fill="#F2F4EF"/>' : '')
-    + (tr.tape===2 ? '<rect x="15.5" y="-3.4" width="7" height="2.8" rx="1.4" fill="#F2F4EF"/>' : '')
-    + '<circle cx="-19" cy="1.4" r="3.1" fill="#1F282E"/>'
-    + '<circle cx="19" cy="1.4" r="3.1" fill="#1F282E"/>'
-    // ---- legs: a third of the height, stance apart, knee pads and cleats
-    + '<g class="legs">'
-    +   '<path d="M-12.5,-2 L-2.5,-2 L-2,11 L-12,12 Z" fill="'+pants+'" stroke="'+pantEdge+'" stroke-width="1.1"/>'
-    +   '<path d="M12.5,-2 L2.5,-2 L2,11 L12,12 Z" fill="'+pants+'" stroke="'+pantEdge+'" stroke-width="1.1"/>'
-    +   '<rect x="-12.6" y="7" width="10.4" height="4.4" rx="1.9" fill="#DCE1D9" stroke="'+pantEdge+'" stroke-width="1"/>'
-    +   '<rect x="2.2" y="7" width="10.4" height="4.4" rx="1.9" fill="#DCE1D9" stroke="'+pantEdge+'" stroke-width="1"/>'
-    +   '<rect x="-11.8" y="11" width="8.8" height="6.4" rx="2.2" fill="#27343C"/>'
-    +   '<rect x="3" y="11" width="8.8" height="6.4" rx="2.2" fill="#27343C"/>'
-    +   (tr.socks ? '<rect x="-11.8" y="12.4" width="8.8" height="1.9" fill="'+color+'"/>'
-        + '<rect x="3" y="12.4" width="8.8" height="1.9" fill="'+color+'"/>' : '')
-    +   '<path d="M-13.5,16.6 L-2.2,16.6 L-2.2,19.5 L-14.6,19.5 Z" fill="#151D22"/>'
-    +   '<path d="M13.5,16.6 L2.2,16.6 L2.2,19.5 L14.6,19.5 Z" fill="#151D22"/>'
-    + '</g>'
-    // ---- belt, then the flags HANGING from the hips
-    + '<rect x="-14" y="-5.5" width="28" height="4.4" rx="1.5" fill="'+dk+'"/>'
-    + '<rect x="-14.6" y="-1.4" width="4.2" height="10.5" rx="1.5" fill="#D63A2C" stroke="#8A2117" stroke-width="1"/>'
-    + '<rect x="10.4" y="-1.4" width="4.2" height="10.5" rx="1.5" fill="#D63A2C" stroke="#8A2117" stroke-width="1"/>'
-    + (tr.towel ? '<rect x="-3.4" y="-1.4" width="6.8" height="10" rx="1.6" fill="#F2F4EF" stroke="#C3C9BE" stroke-width="1"/>' : '')
-    // ---- shoulder pads: the silhouette
-    + '<path d="'+PAD+'" fill="'+color+'" stroke="'+dk+'" stroke-width="1.9"/>'
-    + '<path d="'+PAD+'" fill="url(#pad)"/>'
-    + '<path d="M-17.5,-21 Q-12,-24.8 -6.5,-22.4 L-7,-18.6 Q-12,-20.4 -16.2,-17.4 Z"'
-    +   ' fill="'+lt+'" stroke="'+dk+'" stroke-width="1.2"/>'
-    + '<path d="M17.5,-21 Q12,-24.8 6.5,-22.4 L7,-18.6 Q12,-20.4 16.2,-17.4 Z"'
-    +   ' fill="'+lt+'" stroke="'+dk+'" stroke-width="1.2"/>'
-    // ---- helmet, sunk between the pads
-    + '<ellipse cx="0" cy="-23" rx="7.6" ry="2.4" fill="rgba(0,0,0,.24)"/>'
-    + '<circle cx="0" cy="-29.5" r="8.6" fill="url(#helm)" stroke="#65717A" stroke-width="1.4"/>'
-    + '<path d="M0,-37.9 A8.4,8.4 0 0 1 0,-21.1" fill="none" stroke="'+color+'" stroke-width="4"'
-    +   ' stroke-linecap="round"/>'
-    + '<path d="M0,-37.9 A8.4,8.4 0 0 1 0,-21.1" fill="none" stroke="'+dk+'" stroke-width="1.1"'
-    +   ' stroke-linecap="round" opacity=".3"/>'
+    // ---- arms behind the jersey. Sleeve to the elbow, bare forearm, small
+    //      fist at the hip: three tones down the arm is what stops an arm
+    //      reading as a fin stuck to the ribs.
+    + '<g class="arms"><g class="pose-arms">'
+    +   '<path d="M-11.2,-22.5 Q-16.4,-19.2 -17,-11.6 L-12.6,-11.2 Q-12.2,-17.8 -8.4,-20.8 Z"'
+    +     ' fill="'+color+'" stroke="'+dk+'" stroke-width="1.2"/>'
+    +   '<path d="M11.2,-22.5 Q16.4,-19.2 17,-11.6 L12.6,-11.2 Q12.2,-17.8 8.4,-20.8 Z"'
+    +     ' fill="'+color+'" stroke="'+dk+'" stroke-width="1.2"/>'
+    +   '<path d="M-17,-11.6 L-12.6,-11.2 Q-12.8,-5.4 -13.6,-2.6 L-17.2,-3 Q-17.4,-7.2 -17,-11.6 Z"'
+    +     ' fill="'+sk+'" stroke="'+skDk+'" stroke-width="1.05"/>'
+    +   '<path d="M17,-11.6 L12.6,-11.2 Q12.8,-5.4 13.6,-2.6 L17.2,-3 Q17.4,-7.2 17,-11.6 Z"'
+    +     ' fill="'+sk+'" stroke="'+skDk+'" stroke-width="1.05"/>'
+    +   (tr.tape===1 ? '<rect x="-17.4" y="-7.2" width="4.4" height="2.1" rx="1" fill="#F2F4EF"/>' : '')
+    +   (tr.tape===2 ? '<rect x="13" y="-7.2" width="4.4" height="2.1" rx="1" fill="#F2F4EF"/>' : '')
+    +   '<path d="M-17.2,-3.2 Q-17.6,1.4 -15,1.6 Q-13.1,1.2 -13.5,-2.8 Z"'
+    +     ' fill="'+skLt+'" stroke="'+skDk+'" stroke-width="1.05"/>'
+    +   '<path d="M17.2,-3.2 Q17.6,1.4 15,1.6 Q13.1,1.2 13.5,-2.8 Z"'
+    +     ' fill="'+skLt+'" stroke="'+skDk+'" stroke-width="1.05"/>'
+    + '</g></g>'
+    /* the down hand: in a three-point stance one hand is on the grass out in
+       front, and it is the detail that makes the whole shape read as a stance
+       rather than a boy who has been squashed */
+    + (set
+        ? '<g class="downarm">'
+          + '<path d="M-13.4,-12.6 Q-19.6,-6.4 -20.4,3.2 L-16.2,3.8 Q-15.4,-4.2 -10.4,-10.2 Z"'
+          +   ' fill="'+color+'" stroke="'+dk+'" stroke-width="1.2"/>'
+          + '<path d="M-20.4,3.2 L-16.2,3.8 Q-16,8.2 -17,10.4 L-20.8,9.8 Q-21,6.6 -20.4,3.2 Z"'
+          +   ' fill="'+sk+'" stroke="'+skDk+'" stroke-width="1.05"/>'
+          + '<path d="M-21,10 Q-22.4,13.6 -19,14.2 Q-16.6,13.8 -17.2,10.2 Z"'
+          +   ' fill="'+skLt+'" stroke="'+skDk+'" stroke-width="1.05"/>'
+          + '</g>'
+        : '')
+    // ---- hips and legs. Thigh tapers to the knee, sock to the ankle, cleat
+    //      on the ground: feet still land at y=19.5, the lift the animator
+    //      applies. Legs are 40% of the figure now instead of a quarter.
+    + '<g class="legs"><g class="pose-legs">'
+    +   '<path d="M-10.1,-6.9 L10.1,-6.9 L10.6,0.8 L-10.6,0.8 Z" fill="'+pants+'" stroke="'+pantEdge+'" stroke-width="1.1"/>'
+    +   '<path d="M-10.4,0.4 L-1.6,0.4 L-2.7,9.8 L-9.4,10 Z" fill="'+pants+'" stroke="'+pantEdge+'" stroke-width="1.1"/>'
+    +   '<path d="M10.4,0.4 L1.6,0.4 L2.7,9.8 L9.4,10 Z" fill="'+pants+'" stroke="'+pantEdge+'" stroke-width="1.1"/>'
+    +   '<path d="M-9.3,8.6 L-2.7,8.5 L-2.9,11.6 L-9.1,11.7 Z" fill="#DCE1D9" stroke="'+pantEdge+'" stroke-width=".95"/>'
+    +   '<path d="M9.3,8.6 L2.7,8.5 L2.9,11.6 L9.1,11.7 Z" fill="#DCE1D9" stroke="'+pantEdge+'" stroke-width=".95"/>'
+    +   '<path d="M-9.1,11.3 L-3,11.2 L-3.4,16.9 L-8.6,17 Z" fill="'+sock+'" stroke="'+shade(sock,-38)+'" stroke-width=".95"/>'
+    +   '<path d="M9.1,11.3 L3,11.2 L3.4,16.9 L8.6,17 Z" fill="'+sock+'" stroke="'+shade(sock,-38)+'" stroke-width=".95"/>'
+    +   '<path d="M-8.8,16.5 L-3.3,16.4 Q-2.6,19.5 -4.4,19.5 L-11.4,19.5 Q-11.8,17.1 -8.8,16.5 Z" fill="#151D22"/>'
+    +   '<path d="M8.8,16.5 L3.3,16.4 Q2.6,19.5 4.4,19.5 L11.4,19.5 Q11.8,17.1 8.8,16.5 Z" fill="#151D22"/>'
+    + '</g></g>'
+    + '<g class="pose-up">'
+    // ---- belt: THIN, at the natural waist, and a mid tone. A tall near-black
+    //      bar across the widest part read as a shelf the boy stood behind.
+    + '<rect x="-9.9" y="-7.3" width="19.8" height="2.3" rx=".9" fill="'+md+'"/>'
+    // ---- flags hanging from the hips, below the belt, clear of the arms
+    + '<rect x="-9.2" y="-4.9" width="3.3" height="8.6" rx="1.2" fill="#D63A2C" stroke="#8A2117" stroke-width=".95"/>'
+    + '<rect x="5.9" y="-4.9" width="3.3" height="8.6" rx="1.2" fill="#D63A2C" stroke="#8A2117" stroke-width=".95"/>'
+    + (tr.towel ? '<rect x="-2.5" y="-4.7" width="5" height="7.4" rx="1.3" fill="#F2F4EF" stroke="#C3C9BE" stroke-width=".95"/>' : '')
+    // ---- neck, then the jersey over it
+    + '<path d="M-3.4,-26.6 L3.4,-26.6 L3.6,-22.2 L-3.6,-22.2 Z" fill="'+skDk+'"/>'
+    + '<path d="M-3,-27 L3,-27 L3.1,-23.2 L-3.1,-23.2 Z" fill="'+sk+'"/>'
+    + '<path d="'+TORSO+'" fill="'+color+'" stroke="'+dk+'" stroke-width="1.7"/>'
+    + '<path d="'+TORSO+'" fill="url(#pad)"/>'
+    // collar and sleeve seams, so the jersey reads as cloth over shoulders
+    + '<path d="M-4.5,-24.4 Q0,-22 4.5,-24.4" fill="none" stroke="'+dk+'" stroke-width="1.4"/>'
+    + '<path d="M-8.6,-22.6 Q-11.6,-18.2 -11.8,-12.2" fill="none" stroke="'+dk+'" stroke-width="1" opacity=".45"/>'
+    + '<path d="M8.6,-22.6 Q11.6,-18.2 11.8,-12.2" fill="none" stroke="'+dk+'" stroke-width="1" opacity=".45"/>'
+    // ---- helmet. Head is 1/4.6 of the figure now, so he reads as a child
+    //      rather than a bobblehead.
+    + '<ellipse cx="0" cy="-24.2" rx="5.6" ry="1.7" fill="rgba(0,0,0,.2)"/>'
+    + '<g class="head" transform="translate(0,-3.3)">'
     + (front
-        ? '<path d="M-6.2,-27.6 H6.2 M-6.6,-25.2 H6.6 M-5.2,-22.8 H5.2" fill="none"'
-          + ' stroke="#39434A" stroke-width="1.5" stroke-linecap="round"/>'
-          + '<path d="M-6.2,-27.6 V-23 M6.2,-27.6 V-23" stroke="#39434A" stroke-width="1.5"'
-          + ' stroke-linecap="round"/>'
-        : '<circle cx="-6" cy="-28.6" r="1.5" fill="#59656D"/>'
-          + '<circle cx="6" cy="-28.6" r="1.5" fill="#59656D"/>'
-          + '<path d="M-4.6,-22.4 Q0,-20.4 4.6,-22.4" fill="none" stroke="#4A555C" stroke-width="1.6"'
-          + ' stroke-linecap="round"/>')
-    // ---- his name across the pads, sized to sit inside them
-    + (num ? nameplate(String(num), ink, numStroke) : '');
+        /* FRONT: shell, then the face inside it, then the mask over both. The
+           crown stripe runs front-to-back, so head on it is a narrow vertical
+           band down the middle — drawing it as a side arc put a coloured hook
+           over one ear. */
+        ? '<path d="M-6.2,-29.4 A6.2,6.2 0 0 1 6.2,-29.4 L6.2,-27.6 L-6.2,-27.6 Z"'
+            + ' fill="url(#helm)" stroke="#65717A" stroke-width="1.2"/>'
+          + '<rect x="-1.7" y="-35.6" width="3.4" height="7.6" rx="1.3" fill="'+color+'"/>'
+          + '<path d="M-5.1,-28.6 Q-5.2,-22.3 0,-21.5 Q5.2,-22.3 5.1,-28.6 Z"'
+            + ' fill="'+sk+'" stroke="'+skDk+'" stroke-width=".95"/>'
+          + '<ellipse cx="-2.4" cy="-26.6" rx="1.15" ry="1.25" fill="#2A2119"/>'
+          + '<ellipse cx="2.4" cy="-26.6" rx="1.15" ry="1.25" fill="#2A2119"/>'
+          + '<path d="M-1.8,-23.4 Q0,-22.3 1.8,-23.4" fill="none" stroke="'+skDk+'"'
+            + ' stroke-width=".95" stroke-linecap="round"/>'
+          + '<path d="M-6.5,-28.6 L-4.8,-28.6 L-4.5,-24.3 L-6.2,-24.7 Z" fill="url(#helm)" stroke="#65717A" stroke-width="1"/>'
+          + '<path d="M6.5,-28.6 L4.8,-28.6 L4.5,-24.3 L6.2,-24.7 Z" fill="url(#helm)" stroke="#65717A" stroke-width="1"/>'
+          + '<path d="M-5.3,-26.1 H5.3 M-4.7,-23.7 H4.7" fill="none" stroke="#39434A"'
+            + ' stroke-width="1.15" stroke-linecap="round"/>'
+          + '<path d="M-5.5,-27.7 Q-6.4,-25 -4.7,-23.2 M5.5,-27.7 Q6.4,-25 4.7,-23.2"'
+            + ' fill="none" stroke="#39434A" stroke-width="1.15" stroke-linecap="round"/>'
+        /* BACK: the shell, the stripe over the crown, and the neck roll. */
+        : '<circle cx="0" cy="-29" r="6.2" fill="url(#helm)" stroke="#65717A" stroke-width="1.2"/>'
+          + '<rect x="-1.7" y="-35.1" width="3.4" height="10.4" rx="1.3" fill="'+color+'"/>'
+          + '<rect x="-1.7" y="-35.1" width="3.4" height="10.4" rx="1.3" fill="'+dk+'" opacity=".22"/>'
+          + '<path d="M-6.1,-27.4 A6.2,6.2 0 0 0 6.1,-27.4" fill="none" stroke="'+dk+'"'
+            + ' stroke-width=".9" opacity=".35"/>'
+          + '<path d="M-4,-23.6 Q0,-21.2 4,-23.6 L4,-22.2 Q0,-19.9 -4,-22.2 Z" fill="'+skDk+'"/>')
+    + '</g>'
+    // ---- his name across the chest. INSIDE pose-up: it is printed on the
+    //      jersey, so when he drops into a stance it drops with him.
+    + (num ? nameplate(String(num), ink, numStroke) : '')
+    + '</g>';
 }
 
+/* The label sits across the CHEST of the tapered jersey — at the old y it landed
+   on the belt. 26 is the usable chest width; the cap keeps two digits from
+   overflowing the shoulders on a boy whose figure is scaled up. */
 function nameplate(label, ink, edge){
   const L = Math.max(1, label.length);
-  const size = Math.max(5.4, Math.min(9.6, 23 / (L * 0.47)));
-  return '<g class="numwrap"><text y="' + (size < 9 ? -10 : -9) + '" text-anchor="middle"'
+  const size = Math.max(5.2, Math.min(9.2, 26 / (L * 0.47)));
+  return '<g class="numwrap"><text y="' + (size < 8.6 ? -14 : -13.4) + '" text-anchor="middle"'
     + ' font-family="Big Shoulders Display,Arial" font-size="' + size.toFixed(1) + '"'
     + ' font-weight="800" letter-spacing=".02em" fill="' + ink + '"'
     + ' paint-order="stroke" stroke="' + edge + '" stroke-width="1.8">' + esc(label) + '</text></g>';
@@ -1128,11 +1258,18 @@ function playerNodeTop(pid, p, slot){
   return g;
 }
 
+/* Pre-snap posture by job. The five up front are down in a stance, the backs
+   and receivers are coiled and ready, the quarterback stands over his centre. */
+const POSE_OF = { LG:'set', C:'set', RG:'set', RT:'set', QB:'qb', RB:'ready', WR:'ready', W2:'ready' };
+function poseFor(slot){ return POSE_OF[slot] || 'ready'; }
+
 function playerNode(pid, p, slot){
   if(VIEW === 'top') return playerNodeTop(pid, p, slot);
   const tr = traitsFor(pid, slot);
+  const pose = poseFor(slot);
   const g = document.createElementNS('http://www.w3.org/2000/svg','g');
   g.setAttribute('class','fld-plr'); g.dataset.slot = slot;
+  g.dataset.pose = pose;
   g.innerHTML =
       '<g class="ground"><ellipse class="sh" rx="24" ry="24" fill="url(#shadow)"/>'
     +   '<g class="ring"></g><g class="tee" opacity="0">'
@@ -1144,10 +1281,8 @@ function playerNode(pid, p, slot){
     +   ' stroke-linecap="round" stroke-linejoin="round" opacity="0"/>'
     + '<g class="billboard">'
     +   '<g class="fig"><g transform="scale(' + tr.w.toFixed(3) + ',' + tr.t.toFixed(3) + ')">'
-    +     figure(p.color, '', false, tr) + '</g>'
-    +     nameplate((p.first || String(p.num)).toUpperCase(),
-          isLight(p.color) ? '#18251E' : '#FFFFFF',
-          isLight(p.color) ? 'rgba(255,255,255,.5)' : 'rgba(0,0,0,.35)') + '</g>'
+    +     figure(p.color, (p.first || String(p.num)).toUpperCase(), false, tr, pose)
+    +   '</g></g>'
     + '</g>'
     ;
   return g;
@@ -1575,6 +1710,11 @@ class PlayView {
       }
       if(n.legs) n.legs.setAttribute('transform',
         (!flat && w.moving) ? 'skewX('+(Math.sin(now*17)*8).toFixed(1)+')' : '');
+      /* out of his stance the moment he leaves his mark. A guard still folded
+         into a three-point stance while pulling round the end looks broken, and
+         birdseye has no stances at all. */
+      if(flat || w.moving) n.g.setAttribute('data-moving','1');
+      else n.g.removeAttribute('data-moving');
 
       const has = (k === carrier && now >= this.V.t.action - 0.2);
       const showTrail = w.moving && (has || this.focus === k);
@@ -3144,101 +3284,168 @@ function playerOptions(sel){
     + esc2(p.first+' #'+p.num)+'</option>').join('');
 }
 
-/* ---- SWAP: two taps, on the go ----
+/* ---- SWAP: drag the boys around ----
    The sideline problem this solves: a boy comes off and somebody has to take
-   his spot RIGHT NOW. Tap a man, tap where he goes (or tap another man to
-   trade). Works for the eight on offence, the eight on defence, and the bench,
-   and it writes straight through to every play. */
+   his spot RIGHT NOW, while eight kids are looking at you. Tapping a man then
+   tapping a destination is two deliberate acts and it was too slow — a coach
+   holding a phone in one hand wants to grab a boy and drop him where he goes.
+
+   So: drag. Every drop is a SWAP, which is the one rule that can never leave a
+   hole in the eight or put a boy in two places. Field on field trades their
+   positions; bench on field sends him in and the other one off. A drag that
+   never travels more than a few pixels falls back to the old tap-tap, because
+   dragging is hopeless with gloves on and some coaches will just tap. */
 let SWAP_SIDE = 'off';
 let SWAP_PICK = null;
+let DRAG = null;
+
+/* The boy himself, not a coloured disc. Same figure the field draws, so the
+   card a coach drags is recognisably the player he is about to move. */
+function figChip(p, slot){
+  return '<svg class="afig" viewBox="-25 -40 50 62" aria-hidden="true">'
+    + figure(p.color, p.num, true, traitsFor(p.id, slot || 'RB')) + '</svg>';
+}
 
 function cSwap(host, repaint){
   const S = load();
-  const off = S.lineups.base, dee = dLineupGet();
   const slots = SWAP_SIDE === 'off' ? SLOTS : D_SLOTS;
-  const map = SWAP_SIDE === 'off' ? off : dee;
-  const onField = slots.map(s => map[s.k]).filter(Boolean);
+  const map = SWAP_SIDE === 'off' ? S.lineups.base : dLineupGet();
+  const keys = slots.map(s => s.k);
+  const onField = keys.map(k => map[k]).filter(Boolean);
   const bench = PLAYERS.filter(p => onField.indexOf(p.id) === -1);
 
-  const cell = (s) => {
-    const pid = map[s.k], pl = pid ? PLAYER_BY_ID[pid] : null;
-    const picked = SWAP_PICK && (SWAP_PICK.pid === pid || SWAP_PICK.slot === s.k);
-    return '<button class="swapcell'+(picked?' pick':'')+(pl?'':' empty')+'"'
-      + ' data-swapslot="'+s.k+'" data-swappid="'+(pid||'')+'">'
-      + '<span class="sp">'+s.k+'</span>'
-      + (pl ? av(pl,'md') + '<b>'+esc2(pl.first)+'</b>'
-            : '<span class="mt">tap to fill</span>')
-      + '</button>';
+  const row = (pid, slotK) => {
+    const pl = pid ? PLAYER_BY_ID[pid] : null;
+    const picked = SWAP_PICK && (SWAP_PICK.pid === pid || (SWAP_PICK.slot && SWAP_PICK.slot === slotK));
+    return '<div class="arow'+(picked?' pick':'')+(pl?'':' empty')+'"'
+      + ' data-swapslot="'+slotK+'" data-swappid="'+(pid||'')+'">'
+      + '<span class="apos">'+esc2(slotK)+'</span>'
+      + (pl ? figChip(pl, slotK) + '<b>'+esc2(pl.first)+'</b><span class="anum">'+esc2(pl.num)+'</span>'
+            : '<span class="amt">empty \u2014 drop a boy here</span>')
+      + '<span class="agrip" aria-hidden="true"><i></i><i></i><i></i></span></div>';
   };
+  /* The sideline is a strip, not eight more full-width rows. Three spare boys
+     stacked like starters pushed the whole thing off an iPhone screen, and the
+     one thing this tab has to be is visible all at once. */
+  const mini = p =>
+    '<div class="arow mini'+(SWAP_PICK && SWAP_PICK.pid===p.id?' pick':'')+'"'
+    + ' data-swapslot="" data-swappid="'+p.id+'">'
+    + figChip(p, learnSlot(p.id, PLAYS_ALL[0].n))
+    + '<b>'+esc2(p.first)+'</b></div>';
 
   host.insertAdjacentHTML('beforeend',
-    '<div class="seg" style="margin-bottom:12px">'
+    '<div class="seg" style="margin-bottom:10px">'
     + '<button data-side="off" class="'+(SWAP_SIDE==='off'?'on':'')+'">Offense</button>'
     + '<button data-side="def" class="'+(SWAP_SIDE==='def'?'on':'')+'">Defense</button></div>'
-    + '<p class="tiny muted" style="margin:0 0 11px">'
+    + '<p class="tiny muted" style="margin:0 0 8px">'
     + (SWAP_PICK
-        ? (SWAP_PICK.pid
-            ? 'Now tap where <b>'+esc2(SWAP_PICK.name)+'</b> goes — or tap another player to trade.'
-            : 'Now tap the player who takes <b>'+esc2(SWAP_PICK.slot)+'</b>.')
-        : 'Tap a player, then tap another to trade them. Tap a bench player to send him in.')
+        ? 'Now tap where <b>'+esc2(SWAP_PICK.name)+'</b> goes.'
+        : 'Drag a boy onto another to trade them.')
     + '</p>'
-    + '<div class="swapgrid">'+slots.map(cell).join('')+'</div>'
-    + '<p class="lbl" style="margin:18px 0 8px">On the bench &middot; '+bench.length+'</p>'
-    + '<div class="swapgrid bench">'+ (bench.length ? bench.map(p =>
-        '<button class="swapcell'+(SWAP_PICK && SWAP_PICK.pid===p.id?' pick':'')+'"'
-        + ' data-swappid="'+p.id+'"><span class="sp">&mdash;</span>'
-        + av(p,'md')+'<b>'+esc2(p.first)+'</b></button>').join('')
-        : '<p class="tiny muted">Everybody is on the field.</p>') + '</div>'
-    + (SWAP_PICK ? '<button class="btn" style="margin-top:14px" data-swapcancel>Cancel</button>' : '')
-    + '<div class="card" style="margin-top:16px"><p class="lbl">Minimum play time</p>'
-    + '<p class="tiny muted" style="margin:6px 0 0">'
-    + esc2(RULES.key.find(k=>k.id==='minplay').rule) + ' Track it in Lineup.</p></div>');
+    + '<div class="alist" data-zone="field">'
+    + slots.map(s => row(map[s.k], s.k)).join('') + '</div>'
+    + '<p class="lbl" style="margin:11px 0 6px">Sideline &middot; '+bench.length+'</p>'
+    + '<div class="astrip" data-zone="bench">'
+    + (bench.length ? bench.map(mini).join('')
+        : '<p class="tiny muted" style="padding:6px 2px">Everybody is on the field.</p>')
+    + '</div>'
+    + (SWAP_PICK ? '<button class="btn" style="margin-top:12px" data-swapcancel>Cancel</button>' : ''));
 
   const commit = (pid, slot) => {
-    if(SWAP_SIDE === 'off'){
-      if(slot) setBaseSlot(slot, pid); 
-    } else {
-      if(slot) setDSlot(slot, pid);
+    if(!slot) return;
+    if(SWAP_SIDE === 'off') setBaseSlot(slot, pid); else setDSlot(slot, pid);
+  };
+  /* One rule for every drop: the two cards exchange places. Whichever of them
+     holds a field slot gives it up to the other, and setBaseSlot/setDSlot send
+     the displaced boy to where the mover came from — the bench, if that is
+     where he was. Two bench boys have nothing to exchange. */
+  const trade = (aPid, aSlot, bPid, bSlot) => {
+    if(!aPid && !bPid) return false;
+    if(aSlot && bSlot){
+      const m = SWAP_SIDE === 'off' ? load().lineups.base : dLineupGet();
+      m[aSlot] = bPid || ''; m[bSlot] = aPid || ''; save(); return true;
     }
+    if(bSlot && aPid){ commit(aPid, bSlot); return true; }
+    if(aSlot && bPid){ commit(bPid, aSlot); return true; }
+    return false;
   };
 
   on(host,'[data-side]','click',(e,t)=>{ SWAP_SIDE = t.dataset.side; SWAP_PICK = null; repaint(); });
   on(host,'[data-swapcancel]','click',()=>{ SWAP_PICK = null; repaint(); });
-  on(host,'[data-swappid],[data-swapslot]','click',(e,t)=>{
-    const pid = t.dataset.swappid || '';
-    const slot = t.dataset.swapslot || '';
+
+  /* ---- drag ---- */
+  const rows = () => $$('.arow', host);
+  const rowAt = (x, y) => {
+    const el = document.elementFromPoint(x, y);
+    return el ? el.closest('.arow') : null;
+  };
+  const clearOver = () => rows().forEach(r => r.classList.remove('over'));
+
+  host.addEventListener('pointerdown', e => {
+    const r = e.target.closest && e.target.closest('.arow');
+    if(!r || !host.contains(r)) return;
+    if(!r.dataset.swappid) return;                 // an empty slot has nothing to pick up
+    DRAG = { row:r, pid:r.dataset.swappid, slot:r.dataset.swapslot,
+             x0:e.clientX, y0:e.clientY, live:false, id:e.pointerId };
+    /* capture keeps the drag alive when the finger leaves the row, but throws
+       for any pointer id the browser does not own — never let that kill the
+       gesture, the drag works without it */
+    try{ r.setPointerCapture(e.pointerId); }catch(err){}
+  });
+  host.addEventListener('pointermove', e => {
+    if(!DRAG || e.pointerId !== DRAG.id) return;
+    const dx = e.clientX - DRAG.x0, dy = e.clientY - DRAG.y0;
+    if(!DRAG.live){
+      if(dx*dx + dy*dy < 49) return;               // 7px: below this it is a tap
+      DRAG.live = true;
+      DRAG.row.classList.add('lift');
+      /* the ghost has to be transparent to hit-testing or elementFromPoint
+         returns the ghost on every single move and nothing ever highlights */
+      const g = DRAG.row.cloneNode(true);
+      const b = DRAG.row.getBoundingClientRect();
+      g.className = 'arow ghost';
+      g.style.cssText = 'position:fixed;left:'+b.left+'px;top:'+b.top+'px;width:'+b.width
+        + 'px;pointer-events:none;z-index:90';
+      document.body.appendChild(g);
+      DRAG.ghost = g; DRAG.bx = b.left; DRAG.by = b.top;
+      buzz(9);
+    }
+    DRAG.ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.03)';
+    clearOver();
+    const t = rowAt(e.clientX, e.clientY);
+    if(t && t !== DRAG.row) t.classList.add('over');
+    e.preventDefault();
+  });
+  const finish = e => {
+    if(!DRAG || (e && e.pointerId !== DRAG.id)) return;
+    const d = DRAG; DRAG = null;
+    if(d.ghost) d.ghost.remove();
+    d.row.classList.remove('lift');
+    clearOver();
+    if(!d.live){
+      /* a tap: keep the old two-step, it still works and some coaches prefer it */
+      tapPick(d.pid, d.slot);
+      return;
+    }
+    const t = e ? rowAt(e.clientX, e.clientY) : null;
+    if(!t || t === d.row) return repaint();
+    if(trade(d.pid, d.slot, t.dataset.swappid || '', t.dataset.swapslot || '')) buzz(14);
+    SWAP_PICK = null;
+    repaint();
+  };
+  host.addEventListener('pointerup', finish);
+  host.addEventListener('pointercancel', finish);
+
+  function tapPick(pid, slot){
     if(!SWAP_PICK){
-      /* Either order works: tap a player then a spot, or tap an empty spot
-         then the boy who fills it. A coach mid-series should not have to
-         remember which way round it goes. */
-      SWAP_PICK = pid
-        ? { pid: pid, slot: slot, name: PLAYER_BY_ID[pid].first }
-        : { pid: '', slot: slot, name: slot };
+      SWAP_PICK = pid ? { pid:pid, slot:slot, name:PLAYER_BY_ID[pid].first }
+                      : { pid:'', slot:slot, name:slot };
       return repaint();
     }
-    if(!SWAP_PICK.pid){
-      /* a waiting slot: the next player tapped fills it */
-      if(pid){ commit(pid, SWAP_PICK.slot); SWAP_PICK = null; buzz(12); return repaint(); }
-      SWAP_PICK = null; return repaint();
-    }
     if(SWAP_PICK.pid === pid){ SWAP_PICK = null; return repaint(); }
-    const a = SWAP_PICK;
-    if(slot){
-      /* dropping onto a slot: he takes it, whoever was there goes to his old spot */
-      commit(a.pid, slot);
-    } else if(pid){
-      /* tapped another player: straight trade */
-      const m = SWAP_SIDE === 'off' ? load().lineups.base : dLineupGet();
-      const keys = (SWAP_SIDE === 'off' ? SLOTS : D_SLOTS).map(s=>s.k);
-      const sa = keys.find(k => m[k] === a.pid), sb = keys.find(k => m[k] === pid);
-      if(sa && sb){ m[sa] = pid; m[sb] = a.pid; save(); }
-      else if(sb){ commit(a.pid, sb); }
-      else if(sa){ commit(pid, sa); }
-    }
-    SWAP_PICK = null;
-    buzz(12);
-    repaint();
-  });
+    trade(SWAP_PICK.pid, SWAP_PICK.slot, pid, slot);
+    SWAP_PICK = null; buzz(12); repaint();
+  }
 }
 
 /* ---- DEFENSE tab ---- */
