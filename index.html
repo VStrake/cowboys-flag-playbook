@@ -599,6 +599,52 @@ h3.dsp{font-size:22px}
    the rest of the defence drops back */
 .fld-def.his{opacity:1}
 
+/* ===== game tracking =====
+   Sized for someone standing on a sideline holding a phone in one hand. Every
+   target is at least 44px, the play buttons are two columns so all seven plus
+   "something else" fit above the fold, and nothing needs a keyboard. */
+.gcalls{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.gcall{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 11px;
+  min-height:56px;border-radius:var(--r-m);background:var(--card);border:2px solid var(--line-2);
+  box-shadow:var(--shadow-1);text-align:left}
+.gcall b{font-family:var(--disp);font-size:16px;font-weight:800;letter-spacing:.02em;line-height:1}
+.gcall span{font-size:10.5px;color:var(--ink-3);line-height:1.15}
+.gcall:active{transform:scale(.97)}
+.gcall.other{grid-column:1 / -1;border-style:dashed}
+.gyard{display:flex;align-items:center;gap:12px;justify-content:center;margin:4px 0 10px}
+.gyard button{width:56px;height:52px;border-radius:var(--r-m);background:var(--card);
+  border:2px solid var(--line-2);font-size:26px;font-weight:800;line-height:1}
+.gyard b{font-family:var(--disp);font-size:42px;font-weight:800;min-width:88px;text-align:center}
+.gchips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.gchips button{min-width:46px;height:38px;border-radius:var(--r-s);background:var(--card);
+  border:1.5px solid var(--line-2);font-family:var(--disp);font-size:15px;font-weight:800}
+.gwho{display:flex;flex-wrap:wrap;gap:6px}
+.gwho button{display:flex;align-items:center;gap:5px;padding:7px 9px;min-height:44px;
+  border-radius:var(--r-s);background:var(--card);border:1.5px solid var(--line-2)}
+.gwho button span{font-family:var(--disp);font-size:14px;font-weight:800;text-transform:uppercase}
+.gwho button.sug{border-color:var(--silver-lt)}
+.gwho button.on{background:rgba(179,191,196,.22);border-color:var(--silver-lt)}
+.gwho button.skip{opacity:.75}
+.gres{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.gres .btn{min-height:48px}
+.glog{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.grow{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:var(--r-s);
+  background:rgba(255,255,255,.03);border:1px solid var(--line-2);flex-wrap:wrap}
+.grow b{font-family:var(--disp);font-size:14px;font-weight:800;flex:1 1 auto}
+.grow .gq{font-size:10px;color:var(--ink-3);font-weight:800;min-width:19px}
+.grow .gy{font-family:var(--disp);font-size:17px;font-weight:800}
+.grow .gy.neg{color:#E8776B}
+.grow .gr,.grow .gb{font-size:11px;color:var(--ink-3)}
+.grow.gsum{gap:9px}
+.grow.gsum span{font-size:11.5px;color:var(--ink-3)}
+.gstat{display:grid;grid-template-columns:repeat(auto-fit,minmax(58px,1fr));gap:7px;margin-top:9px}
+.gstat div{text-align:center;padding:9px 4px;border-radius:var(--r-s);
+  background:rgba(255,255,255,.04);border:1px solid var(--line-2)}
+.gstat b{display:block;font-family:var(--disp);font-size:24px;font-weight:800;line-height:1}
+.gstat span{font-size:9.5px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em}
+.btn.tiny{min-height:32px;padding:0 11px;font-size:12px}
+.seg.tiny button{min-height:32px;font-size:12px;padding:0 9px}
+
 </style>
 </head>
 <body>
@@ -2147,7 +2193,9 @@ const DEFAULT_STATE = {
   progress: {},          // pid -> { playN: {watched, lined, assign, quiz} }
   stats: {},             // pid -> {td, catch, pull, xp}
   quarters: {},          // pid -> [q1,q2,q3,q4] booleans, min-play tracking
-  dLineup: {}            // defensive slot -> pid
+  dLineup: {},           // defensive slot -> pid
+  games: [],             // see ui-game.js — one entry per game, newest last
+  liveGame: null         // id of the game being tracked right now, or null
 };
 
 let STATE = null;
@@ -2326,6 +2374,110 @@ function isUnlocked(pid, n){
   if(!lv || lv.n === 1) return true;
   const prev = LEVELS[lv.n - 2];
   return prev.plays.filter(x => isMastered(pid, x)).length >= Math.ceil(prev.plays.length/2);
+}
+
+/* ---- games =====
+   A logged game is a flat list of plays in the order they were called. Flat on
+   purpose: whoever is tracking is standing on a sideline watching six year olds,
+   so every entry has to be one tap plus a number, and anything derived (yards
+   per call, per carrier, per quarter) is computed at read time instead of being
+   maintained live. Nothing here is a coaching decision, so a parent can keep it.
+
+   Yards are stored as typed in. A negative gain is a loss; a play with
+   result:'td' still carries its yards so the totals stay honest. */
+function gameNew(opponent, date){
+  const S = load();
+  const g = { id: 'g' + (S.games.length + 1) + '-' + String(date || '').replace(/[^0-9]/g,''),
+              opponent: String(opponent || '').slice(0,40), date: date || '',
+              plays: [], quarter: 1, us: 0, them: 0, done: false };
+  S.games.push(g); S.liveGame = g.id; save();
+  return g;
+}
+function gameById(id){ return load().games.find(g => g.id === id) || null; }
+function gameLive(){ const S = load(); return S.liveGame ? gameById(S.liveGame) : null; }
+function gameFinish(id){ const g = gameById(id); if(!g) return; g.done = true;
+  const S = load(); if(S.liveGame === id) S.liveGame = null; save(); }
+function gameReopen(id){ const g = gameById(id); if(!g) return;
+  g.done = false; load().liveGame = id; save(); }
+function gameDelete(id){ const S = load();
+  S.games = S.games.filter(g => g.id !== id);
+  if(S.liveGame === id) S.liveGame = null; save(); }
+
+/* one logged snap */
+function gameLog(id, entry){
+  const g = gameById(id); if(!g) return null;
+  const e = {
+    n: entry.n,                              // play number, or 0 for "other"
+    variant: entry.variant || '',
+    carrier: entry.carrier || '',            // pid who ended up with it
+    yards: Math.round(+entry.yards || 0),
+    result: entry.result || 'gain',           // gain | td | turnover | nogain | penalty
+    q: entry.q || g.quarter || 1
+  };
+  g.plays.push(e);
+  if(e.result === 'td') g.us += 6;
+  save(); return e;
+}
+function gameUndo(id){
+  const g = gameById(id); if(!g || !g.plays.length) return;
+  const e = g.plays.pop();
+  if(e.result === 'td') g.us = Math.max(0, g.us - 6);
+  save();
+}
+
+/* ---- the summary, computed not stored ----
+   Everything a coach or a parent would want after the game, worked out from the
+   list of calls. Derived rather than maintained so an undo can never leave a
+   stale total behind. */
+function gameStats(id){
+  const g = gameById(id);
+  if(!g) return null;
+  const plays = g.plays;
+  const sum = a => a.reduce((x,y)=>x+y, 0);
+  const yards = sum(plays.map(p => p.yards));
+  const tds = plays.filter(p => p.result === 'td').length;
+  const turnovers = plays.filter(p => p.result === 'turnover').length;
+
+  const byCall = {};
+  plays.forEach(p => {
+    const k = p.n || 0;
+    byCall[k] = byCall[k] || { n:k, calls:0, yards:0, tds:0, best:null };
+    const b = byCall[k];
+    b.calls++; b.yards += p.yards;
+    if(p.result === 'td') b.tds++;
+    if(b.best === null || p.yards > b.best) b.best = p.yards;
+  });
+  Object.values(byCall).forEach(b => { b.avg = b.calls ? b.yards / b.calls : 0; });
+
+  const byBoy = {};
+  plays.forEach(p => {
+    if(!p.carrier) return;
+    const b = byBoy[p.carrier] = byBoy[p.carrier] || { pid:p.carrier, touches:0, yards:0, tds:0 };
+    b.touches++; b.yards += p.yards;
+    if(p.result === 'td') b.tds++;
+  });
+  Object.values(byBoy).forEach(b => { b.avg = b.touches ? b.yards / b.touches : 0; });
+
+  const byQ = [1,2,3,4].map(q => {
+    const ps = plays.filter(p => p.q === q);
+    return { q:q, calls:ps.length, yards:sum(ps.map(p=>p.yards)), tds:ps.filter(p=>p.result==='td').length };
+  });
+
+  /* Best and worst call need a minimum sample or a single lucky snap wins the
+     game report, which is exactly the wrong thing to tell a coach. */
+  const ranked = Object.values(byCall).filter(b => b.n && b.calls >= 2)
+    .sort((a,b) => b.avg - a.avg);
+  return {
+    game:g, plays:plays.length, yards:yards,
+    ypp: plays.length ? yards / plays.length : 0,
+    tds:tds, turnovers:turnovers,
+    byCall:Object.values(byCall).sort((a,b)=>b.yards-a.yards),
+    byBoy:Object.values(byBoy).sort((a,b)=>b.yards-a.yards),
+    byQ:byQ,
+    best: ranked[0] || null,
+    worst: ranked.length > 1 ? ranked[ranked.length-1] : null,
+    thin: Object.values(byCall).filter(b => b.n && b.calls === 1).length
+  };
 }
 
 /* ---- game plan ---- */
@@ -3395,9 +3547,293 @@ function scrSheet(){
 }
 
 
+/* ---- ui-game.js ---- */
+/* ===== game tracking and the automatic summary =====
+   Whoever is tracking is standing on a sideline watching six year olds, and it
+   may well be a parent who does not know football. So the whole live screen is
+   two taps and a number:
+
+       tap the play that was called  ->  tap the result  ->  yards  ->  Save
+
+   Nothing asks for a judgement a non-coach cannot make. The plays are named
+   with the kid names the team already uses (BLAST RIGHT, SWEEP), the results are
+   five buttons, and yards are chips plus a stepper rather than a keyboard.
+
+   Everything else — yards per call, per boy, per quarter, best and worst call,
+   the written recap — is DERIVED from that list in gameStats(). Nothing is
+   maintained live, so undo can never leave a stale total behind. */
+
+let GTAB = 'live';
+
+function cGame(host, repaint){
+  const S = load();
+  const live = gameLive();
+  host.insertAdjacentHTML('beforeend',
+    '<div class="seg" style="margin-bottom:11px">'
+    + '<button data-gtab="live" class="'+(GTAB==='live'?'on':'')+'">Track</button>'
+    + '<button data-gtab="sum" class="'+(GTAB==='sum'?'on':'')+'">Summary</button>'
+    + '<button data-gtab="hist" class="'+(GTAB==='hist'?'on':'')+'">Games</button></div>');
+  on(host,'[data-gtab]','click',(e,t)=>{ GTAB = t.dataset.gtab; repaint(); });
+  ({ live:gLive, sum:gSummary, hist:gHistory })[GTAB](host, repaint, live);
+}
+
+/* ---- LIVE ---- */
+let GPICK = null;          // {n, variant} chosen, waiting on a result
+let GYARDS = 0;
+
+function gLive(host, repaint, g){
+  if(!g){
+    host.insertAdjacentHTML('beforeend',
+      '<div class="card"><p class="lbl">Start a game</p>'
+      + '<p class="tiny muted" style="margin:6px 0 12px">Anyone can keep this — you do not '
+      + 'have to know football. Tap the play that was called, tap what happened, done.</p>'
+      + '<input class="inp" data-gopp placeholder="Who are we playing" style="width:100%;margin-bottom:8px">'
+      + '<input class="inp" data-gdate type="date" style="width:100%;margin-bottom:11px">'
+      + '<button class="btn go" data-gstart>Start tracking</button></div>');
+    on(host,'[data-gstart]','click',()=>{
+      const opp = host.querySelector('[data-gopp]').value.trim();
+      const dt  = host.querySelector('[data-gdate]').value;
+      gameNew(opp || 'Them', dt); GPICK = null; GYARDS = 0; repaint();
+    });
+    return gHistory(host, repaint, null, true);
+  }
+
+  const st = gameStats(g.id);
+  host.insertAdjacentHTML('beforeend',
+    '<div class="card"><div class="row" style="justify-content:space-between;align-items:baseline">'
+    + '<div><p class="lbl" style="margin:0">Cowboys vs '+esc2(g.opponent)+'</p>'
+    + '<p class="tiny muted" style="margin:3px 0 0">'+st.plays+' plays &middot; '
+    + st.yards+' yards &middot; '+st.tds+' TD</p></div>'
+    + '<div class="seg tiny" style="flex:0 0 auto">'
+    + [1,2,3,4].map(q=>'<button data-gq="'+q+'" class="'+(g.quarter===q?'on':'')+'">Q'+q+'</button>').join('')
+    + '</div></div></div>');
+  on(host,'[data-gq]','click',(e,t)=>{ g.quarter = +t.dataset.gq; save(); repaint(); });
+
+  if(!GPICK){
+    host.insertAdjacentHTML('beforeend',
+      '<p class="tiny muted" style="margin:0 0 7px">What did we run?</p>'
+      + '<div class="gcalls">'
+      + PLAYS_ALL.map(p=>'<button class="gcall" data-gplay="'+p.n+'">'
+          + '<b>'+esc2(kidName(p))+'</b><span>'+esc2(p.name)+'</span></button>').join('')
+      + '<button class="gcall other" data-gplay="0"><b>SOMETHING ELSE</b>'
+      + '<span>Not one of ours</span></button></div>');
+    on(host,'[data-gplay]','click',(e,t)=>{
+      const n = +t.dataset.gplay;
+      const p = PLAYS_BY_N[n];
+      GPICK = { n:n, variant: p ? Object.keys(p.variants)[0] : '' };
+      GYARDS = 0; buzz(10); repaint();
+    });
+  } else {
+    const p = PLAYS_BY_N[GPICK.n];
+    const lu = p ? lineupFor(GPICK.n) : {};
+    const likely = p ? p.variants[GPICK.variant].carrierSlot : null;
+    const cands = SLOT_ORDER.filter(k=>lu[k]).map(k=>({slot:k, pid:lu[k]}));
+    host.insertAdjacentHTML('beforeend',
+      '<div class="card"><p class="lbl">'+esc2(p ? kidName(p) : 'Something else')+'</p>'
+      + '<p class="tiny muted" style="margin:6px 0 9px">How many yards? Minus for a loss.</p>'
+      + '<div class="gyard"><button data-gy="-1">&minus;</button>'
+      + '<b data-gyv>'+GYARDS+'</b><button data-gy="1">+</button></div>'
+      + '<div class="gchips">'
+      + [-5,-2,0,2,4,6,10,15,20].map(v=>'<button data-gset="'+v+'">'+(v>0?'+':'')+v+'</button>').join('')
+      + '</div>'
+      + (p ? '<p class="lbl" style="margin:15px 0 6px">Who had the ball?</p>'
+        + '<div class="gwho">'
+        + cands.map(c=>'<button data-gwho="'+c.pid+'" class="'+(c.slot===likely?'sug':'')+'">'
+            + av(PLAYER_BY_ID[c.pid],'sm')+'<span>'+esc2(PLAYER_BY_ID[c.pid].first)+'</span></button>').join('')
+        + '<button data-gwho="" class="skip"><span>Not sure</span></button></div>' : '')
+      + '<p class="lbl" style="margin:15px 0 6px">What happened?</p>'
+      + '<div class="gres">'
+      + '<button class="btn go" data-gres="gain">Gain</button>'
+      + '<button class="btn" data-gres="td">Touchdown</button>'
+      + '<button class="btn" data-gres="nogain">Flag pulled</button>'
+      + '<button class="btn" data-gres="turnover">Turnover</button>'
+      + '<button class="btn" data-gres="penalty">Penalty</button></div>'
+      + '<button class="btn" style="margin-top:11px" data-gcancel>Cancel</button></div>');
+    let who = '';
+    const setY = v => { GYARDS = v;
+      const el = host.querySelector('[data-gyv]'); if(el) el.textContent = GYARDS; };
+    on(host,'[data-gy]','click',(e,t)=>setY(GYARDS + (+t.dataset.gy)));
+    on(host,'[data-gset]','click',(e,t)=>setY(+t.dataset.gset));
+    on(host,'[data-gwho]','click',(e,t)=>{
+      who = t.dataset.gwho;
+      $$('[data-gwho]',host).forEach(b=>b.classList.toggle('on', b===t));
+    });
+    on(host,'[data-gres]','click',(e,t)=>{
+      gameLog(g.id, { n:GPICK.n, variant:GPICK.variant, carrier:who,
+                      yards:GYARDS, result:t.dataset.gres, q:g.quarter });
+      GPICK = null; GYARDS = 0; buzz(16); repaint();
+    });
+    on(host,'[data-gcancel]','click',()=>{ GPICK = null; repaint(); });
+  }
+
+  /* the last few calls, so a tracker can see they are keeping up */
+  const recent = g.plays.slice(-6).reverse();
+  host.insertAdjacentHTML('beforeend',
+    '<div class="card"><div class="row" style="justify-content:space-between;align-items:center">'
+    + '<p class="lbl" style="margin:0">Last calls</p>'
+    + (g.plays.length ? '<button class="btn tiny" data-gundo>Undo</button>' : '') + '</div>'
+    + (recent.length
+        ? '<div class="glog">' + recent.map(e=>{
+            const pl = PLAYS_BY_N[e.n];
+            const boy = e.carrier && PLAYER_BY_ID[e.carrier];
+            return '<div class="grow"><span class="gq">Q'+e.q+'</span>'
+              + '<b>'+esc2(pl ? kidName(pl) : 'Other')+'</b>'
+              + '<span class="gy '+(e.yards<0?'neg':'')+'">'+(e.yards>0?'+':'')+e.yards+'</span>'
+              + '<span class="gr">'+esc2({gain:'',td:'TD',nogain:'stopped',
+                  turnover:'turnover',penalty:'penalty'}[e.result]||'')+'</span>'
+              + '<span class="gb">'+(boy?esc2(boy.first):'')+'</span></div>';
+          }).join('') + '</div>'
+        : '<p class="tiny muted" style="margin:7px 0 0">Nothing logged yet.</p>')
+    + '<button class="btn" style="margin-top:12px" data-gend>Finish game</button></div>');
+  on(host,'[data-gundo]','click',()=>{ gameUndo(g.id); repaint(); });
+  on(host,'[data-gend]','click',()=>{ gameFinish(g.id); GTAB='sum'; repaint(); });
+}
+
+/* ---- SUMMARY ---- */
+/* The written recap. Assembled from the numbers rather than stored, and
+   deliberately cautious: a call with one snap never gets named the best play of
+   the game, because telling a coach to lean on a call that worked once is worse
+   than saying nothing. */
+function gameRecap(st){
+  const g = st.game, out = [];
+  const nm = n => { const p = PLAYS_BY_N[n]; return p ? kidName(p) : 'an unlisted call'; };
+  const boy = pid => (PLAYER_BY_ID[pid] || {}).first || 'someone';
+  if(!st.plays) return ['Nothing was logged for this game.'];
+
+  out.push('We ran ' + st.plays + ' plays against ' + g.opponent + ' for ' + st.yards
+    + ' yards, ' + st.ypp.toFixed(1) + ' a play'
+    + (st.tds ? ', and scored ' + st.tds + (st.tds===1?' touchdown':' touchdowns') : ', and did not score')
+    + '.');
+
+  if(st.best && st.best.avg > 0){
+    out.push(nm(st.best.n) + ' was the best call: ' + st.best.calls + ' times for '
+      + st.best.yards + ' yards (' + st.best.avg.toFixed(1) + ' a go'
+      + (st.best.best != null ? ', best ' + st.best.best : '') + ').');
+  }
+  if(st.worst && st.worst !== st.best && st.worst.avg < st.ypp){
+    out.push(nm(st.worst.n) + ' did the least: ' + st.worst.calls + ' calls for '
+      + st.worst.yards + ' yards. Worth a look at practice before running it again.');
+  }
+  const top = st.byBoy[0];
+  if(top && top.touches){
+    out.push(boy(top.pid) + ' carried it most — ' + top.touches
+      + (top.touches===1?' touch':' touches') + ' for ' + top.yards + ' yards'
+      + (top.tds ? ' and ' + top.tds + (top.tds===1?' touchdown':' touchdowns') : '') + '.');
+  }
+  const spread = st.byBoy.filter(b => b.touches > 0).length;
+  if(spread && spread < 3 && st.plays >= 6){
+    out.push('Only ' + spread + (spread===1?' boy':' boys') + ' touched the ball. '
+      + 'Worth spreading it around — every player has to play two full quarters anyway.');
+  }
+  if(st.turnovers) out.push('We gave it away ' + st.turnovers
+    + (st.turnovers===1?' time':' times') + '.');
+  const bq = st.byQ.filter(q=>q.calls).sort((a,b)=>b.yards-a.yards)[0];
+  if(bq && bq.yards > 0) out.push('Our best quarter was Q' + bq.q + ' with ' + bq.yards + ' yards.');
+  if(st.thin) out.push('(' + st.thin + ' call' + (st.thin===1?' was':'s were')
+    + ' only run once, so they are left out of best and worst.)');
+  return out;
+}
+
+function gSummary(host, repaint, live){
+  const S = load();
+  const g = live || S.games.filter(x=>x.done).slice(-1)[0] || S.games.slice(-1)[0];
+  if(!g){
+    host.insertAdjacentHTML('beforeend',
+      '<div class="card"><p class="tiny muted" style="margin:0">No games yet. '
+      + 'Track one under <b>Track</b> and the summary writes itself.</p></div>');
+    return;
+  }
+  const st = gameStats(g.id);
+  const nm = n => { const p = PLAYS_BY_N[n]; return p ? kidName(p) : 'Other'; };
+  host.insertAdjacentHTML('beforeend',
+    '<div class="card"><p class="lbl">Cowboys vs '+esc2(g.opponent)
+    + (g.date?' &middot; '+esc2(g.date):'')+'</p>'
+    + '<div class="gstat">'
+    + [['Plays',st.plays],['Yards',st.yards],['Per play',st.ypp.toFixed(1)],
+       ['TD',st.tds],['Turnovers',st.turnovers]]
+      .map(r=>'<div><b>'+r[1]+'</b><span>'+r[0]+'</span></div>').join('')
+    + '</div></div>'
+    + '<div class="card"><p class="lbl">The game, in words</p>'
+    + gameRecap(st).map(t=>'<p class="tiny" style="margin:8px 0 0">'+esc2(t)+'</p>').join('')
+    + '</div>');
+
+  if(st.byCall.length) host.insertAdjacentHTML('beforeend',
+    '<div class="card"><p class="lbl">Every call</p>'
+    + '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Play</th><th>Ran</th>'
+    + '<th>Yards</th><th>Avg</th><th>Best</th><th>TD</th></tr></thead><tbody>'
+    + st.byCall.map(b=>'<tr><td><b>'+esc2(nm(b.n))+'</b></td><td>'+b.calls+'</td>'
+      + '<td>'+b.yards+'</td><td>'+b.avg.toFixed(1)+'</td><td>'+(b.best==null?'—':b.best)+'</td>'
+      + '<td>'+(b.tds||'')+'</td></tr>').join('')
+    + '</tbody></table></div></div>');
+
+  if(st.byBoy.length) host.insertAdjacentHTML('beforeend',
+    '<div class="card"><p class="lbl">Who carried it</p>'
+    + '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th></th><th>Player</th>'
+    + '<th>Touches</th><th>Yards</th><th>Avg</th><th>TD</th></tr></thead><tbody>'
+    + st.byBoy.map(b=>{ const p = PLAYER_BY_ID[b.pid]; if(!p) return '';
+        return '<tr><td>'+av(p,'sm')+'</td><td><b>'+esc2(p.first)+'</b></td>'
+        + '<td>'+b.touches+'</td><td>'+b.yards+'</td><td>'+b.avg.toFixed(1)+'</td>'
+        + '<td>'+(b.tds||'')+'</td></tr>'; }).join('')
+    + '</tbody></table></div></div>');
+
+  host.insertAdjacentHTML('beforeend',
+    '<div class="card"><p class="lbl">By quarter</p>'
+    + '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Q</th><th>Calls</th>'
+    + '<th>Yards</th><th>TD</th></tr></thead><tbody>'
+    + st.byQ.map(q=>'<tr><td><b>Q'+q.q+'</b></td><td>'+q.calls+'</td><td>'+q.yards+'</td>'
+      + '<td>'+(q.tds||'')+'</td></tr>').join('')
+    + '</tbody></table></div>'
+    + '<button class="btn" style="margin-top:12px" data-gcopy>Copy the summary</button></div>');
+  on(host,'[data-gcopy]','click',(e,t)=>{
+    const lines = ['Cowboys vs ' + g.opponent + (g.date ? ' — ' + g.date : ''), '']
+      .concat(gameRecap(st))
+      .concat(['', 'Every call:'])
+      .concat(st.byCall.map(b => '  ' + nm(b.n) + ': ' + b.calls + ' for ' + b.yards
+        + ' (' + b.avg.toFixed(1) + ' avg)'))
+      .concat(['', 'Who carried it:'])
+      .concat(st.byBoy.map(b => { const p = PLAYER_BY_ID[b.pid];
+        return '  ' + (p?p.first:'?') + ': ' + b.touches + ' for ' + b.yards
+          + (b.tds ? ', ' + b.tds + ' TD' : ''); }));
+    const txt = lines.join('\n');
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(()=>{ t.textContent = 'Copied';
+        setTimeout(()=>{ t.textContent = 'Copy the summary'; }, 1600); });
+    }
+  });
+}
+
+/* ---- HISTORY ---- */
+function gHistory(host, repaint, live, compact){
+  const S = load();
+  const games = S.games.slice().reverse();
+  if(!games.length){
+    if(!compact) host.insertAdjacentHTML('beforeend',
+      '<div class="card"><p class="tiny muted" style="margin:0">No games tracked yet.</p></div>');
+    return;
+  }
+  host.insertAdjacentHTML('beforeend',
+    '<div class="card"><p class="lbl">'+(compact?'Earlier games':'Games')+'</p>'
+    + games.map(g=>{ const st = gameStats(g.id);
+        return '<div class="grow gsum"><b>'+esc2(g.opponent)+'</b>'
+          + '<span class="gq">'+esc2(g.date||'')+'</span>'
+          + '<span>'+st.plays+' plays</span><span>'+st.yards+' yds</span>'
+          + '<span>'+(st.tds||0)+' TD</span>'
+          + (g.done?'':'<span class="pill ok">live</span>')
+          + '<button class="btn tiny" data-gopen="'+g.id+'">Open</button>'
+          + '<button class="btn tiny" data-gdel="'+g.id+'">Delete</button></div>';
+      }).join('') + '</div>');
+  on(host,'[data-gopen]','click',(e,t)=>{ gameReopen(t.dataset.gopen); GTAB='sum'; repaint(); });
+  on(host,'[data-gdel]','click',(e,t)=>{
+    const g = gameById(t.dataset.gdel);
+    if(g && confirm('Delete the game against ' + g.opponent + '? This cannot be undone.')){
+      gameDelete(t.dataset.gdel); repaint(); }
+  });
+}
+
+
 /* ---- ui-coach.js ---- */
 /* ===== COACH — four things, each doing one job ===== */
-const CTABS = [{k:'swap',n:'Swap'},{k:'lineup',n:'Lineup'},{k:'plays',n:'Offense'},{k:'def',n:'Defense'},{k:'board',n:'Board'},{k:'prog',n:'Progress'}];
+const CTABS = [{k:'swap',n:'Swap'},{k:'lineup',n:'Lineup'},{k:'plays',n:'Offense'},{k:'def',n:'Defense'},{k:'board',n:'Board'},{k:'game',n:'Game'},{k:'prog',n:'Progress'}];
 let CTAB = 'swap';
 
 function scrCoach(){
@@ -3419,7 +3855,7 @@ function scrCoach(){
     const old = $('#ct',n);
     const h = el('<div id="ct" style="margin-top:14px"></div>');
     old.replaceWith(h);
-    ({swap:cSwap, lineup:cLineup, plays:cPlays, def:cDef, board:cBoard, prog:cProg})[CTAB](h, paint);
+    ({swap:cSwap, lineup:cLineup, plays:cPlays, def:cDef, board:cBoard, game:cGame, prog:cProg})[CTAB](h, paint);
   }
   paint();
   return n;
