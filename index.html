@@ -704,7 +704,10 @@ h3.dsp{font-size:22px}
   .ck-mid{order:0} .ck-l{order:1} .ck-r{order:2}
   .ck-mid #bn{display:none}
   .ck-field{flex:0 0 auto}
-  .ck-field .stage{height:auto;max-height:clamp(150px,26.5dvh,330px);
+  /* 19dvh, not 26.5: the 23 Aug .gd-top toggle sits above this cockpit too,
+     and at 375x812 there was no slack left to give it — re-measured against
+     the toggle's real height rather than reducing it after the fact. */
+  .ck-field .stage{height:auto;max-height:clamp(126px,19dvh,330px);
     aspect-ratio:1.2;flex:0 0 auto}
   /* Explicit grid AREAS, not just columns. Auto-placement walks the DOM in order
      and the week filter comes after the chips, so a bare `grid-column:2` put it
@@ -736,7 +739,10 @@ h3.dsp{font-size:22px}
      header grows by the notch and a fixed subtraction would overflow again. */
   .ckpt{display:grid;grid-template-columns:176px minmax(0,1fr) 176px;gap:12px;
     align-items:stretch;min-height:400px;
-    height:calc(100dvh - 240px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+    /* 305, not 240: the 23 Aug GAME/PRACTICE switch (.gd-top) sits above the
+       cockpit now on both screens, and 65 of those px are its own — re-measured
+       against that, not guessed. */
+    height:calc(100dvh - 305px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
   .ck-chips{flex:1;grid-auto-rows:minmax(var(--tap),1fr)}
   .ck-l,.ck-r{height:100%}
 }
@@ -989,6 +995,61 @@ h3.dsp{font-size:22px}
 .ck-chip .pen{position:absolute;right:5px;top:4px;font-size:12px;color:var(--silver-lt)}
 .ck-chip.on .pen{color:rgba(4,30,66,.5)}
 
+/* ===== GAME: the Board with two things on it (23 Aug 2026) =====
+   "the game is going quick" — so nothing here may need a second look to find.
+   One column, top to bottom, on every screen size: the calls, the direction,
+   the phrase, the field, SHOW THE KIDS. No rails, no drawers — those are a
+   tap away in PRACTICE, never gone. */
+.gd-top{max-width:340px;margin:0 auto 12px}
+@media (max-width:699px){
+  /* smaller on a phone, on purpose — this is tapped between series, not
+     during one, and 375x812 had no room to spare for the book's 50px .seg
+     button once this toggle landed on top of an already-full screen */
+  .gd-top{margin:0 auto 8px}
+  .gd-top .seg button{min-height:36px;font-size:14px}
+}
+.gdgame{display:flex;flex-direction:column;gap:9px}
+/* one row, however many chips — five plays or five plus whatever a coach has
+   drawn — never wrapped into a second row that pushes the field down */
+.gd-chips{display:flex;gap:7px;overflow-x:auto;padding-bottom:2px;
+  -webkit-overflow-scrolling:touch;scrollbar-width:none}
+.gd-chips::-webkit-scrollbar{display:none}
+.gd-chips .ck-chip{flex:0 0 auto;min-width:112px;padding:6px 10px}
+.gd-dirrow{display:flex;align-items:stretch;gap:8px}
+.gd-dirrow #gddir{flex:1;display:flex}
+.gd-dirrow .seg.ck-dir{flex:1}
+.gd-dirrow [data-gdnames]{flex:0 0 auto;min-width:112px;font-size:14px}
+.gd-field{position:relative;flex:1 1 0;min-height:0;display:flex}
+.gd-field .stage{width:100%;flex:1 1 0;min-height:0;border-radius:12px;
+  height:clamp(240px,54dvh,560px);aspect-ratio:auto;max-height:none}
+@media (max-width:699px){
+  /* 54dvh was sized before .gd-top existed and blew 375x812 by 6px once it
+     landed above; 22dvh matches the same trim given .ck-field's field pane
+     on the Practice screen right next to it. */
+  .gd-field .stage{height:clamp(150px,22dvh,330px)}
+}
+/* the boy being dragged has to feel grabbed, not just moved — a hair of scale
+   and a lift off the grass is the whole difference */
+.gd-field .fld-plr.gd-lift{filter:drop-shadow(0 10px 14px rgba(0,0,0,.5))}
+.gd-err{margin:0;text-align:center;color:#FF8A80;font-weight:700}
+/* .ck-show grows to fill its own rail in the cockpit (siblings also flex:1)
+   — here in a single column with the field, that greed steals the field's
+   space instead (measured: field 116px, button 155px). Pin it to its own
+   min-height and let .gd-field take everything left over. */
+.gd-show{width:100%;flex:0 0 auto}
+.gd-reset{margin-left:8px;font-size:20px;line-height:1;padding:0 14px;min-width:44px}
+@media (min-width:700px){
+  /* Bounded like the cockpit itself (rule 14) — the field is whatever the
+     viewport has left, not a guessed dvh fraction. Same 305 as `.ckpt`: both
+     sit under the exact same header and `.gd-top` toggle, measured directly
+     rather than estimated from the chips/dirrow/call/show stack (that first
+     guess of 473 left the field a 27px sliver). */
+  .gdgame{max-width:640px;margin:0 auto;width:100%;display:flex;flex-direction:column;
+    height:calc(100dvh - 305px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    min-height:400px}
+  .gd-field .stage{height:auto}
+}
+
 </style>
 </head>
 <body>
@@ -1078,6 +1139,14 @@ const DEF_INDEX = {}; DEF.forEach((d,i) => { DEF_INDEX[d.k] = i; });
    it, x is how far LEFT OR RIGHT of his nose the point is and y is how far in
    FRONT of him it is; the boy himself is (0,0) and cannot be seen. */
 let VIEW = 'cam';
+/* Whether a boy's name prints on his jersey / under his cleats. On by default,
+   everywhere, always — this exists for exactly one screen: the coach's live
+   Game view, where "having the kids names didnt really work for us. the
+   colors did" (a real game, 23 Aug). Set once per PlayView.mount() from
+   opts.hideNames so it can never leak between screens — a mount that does not
+   ask for it gets names, full stop. */
+let SHOW_JERSEY_NAME = true;
+function setShowJerseyName(v){ SHOW_JERSEY_NAME = v !== false; }
 function setFieldView(v){
   /* 'pov' needs a subject. Asking for it with no boy armed is not an error a
      child should ever see — it is the broadcast camera, which is what every
@@ -1138,6 +1207,33 @@ function project(x, y){
   const f = Math.max(70, C.yCam - y);
   const s = C.F / f;
   return { x: C.CX + (x - C.xCam) * s, y: C.HZ + C.h * C.F / f, s: s, f: f };
+}
+/* project()'s inverse, ground plane only (z=0) — a screen point back to a spot
+   on the grass. Exists for exactly one job: a coach dragging a boy to a new
+   pre-snap spot, finger on glass.
+
+   'top' is one line because it is affine — a scale and a shift, the same
+   reason the play editor's own drag lives there (rule 19) rather than here.
+   'cam' is the perspective divide run backwards, closed-form because the
+   forward direction is closed-form: s=(py-HZ)/h recovers the depth, and x,y
+   fall out of the same two equations project() used to build the point. Not
+   currently driven by anything — the Board's drag reuses the editor's proven
+   affine path in 'top' — kept because it is three lines, it is correct, and a
+   future screen that needs to drag on the broadcast camera should not have to
+   rediscover this algebra. 'pov' has no ground plane a finger can reach (the
+   eye is IN it) and returns null, same as an angle nothing here recognises. */
+function unprojectGround(px, py){
+  if(VIEW === 'top'){
+    return { x: (px - TOP.cx) / TOP.k + 530, y: (py - TOP.cy) / TOP.k + FIELD.LOS };
+  }
+  if(VIEW === 'cam'){
+    const C = FIELD.CAM;
+    const s = (py - C.HZ) / C.h;
+    if(s <= 0.001) return null;           /* above the horizon — no ground point */
+    const f = C.F / s;
+    return { x: C.xCam + (px - C.CX) / s, y: C.yCam - f };
+  }
+  return null;
 }
 /* How a small flat shape at (x,y) is squashed on screen. Used for anything
    painted ON the grass: rings, blocking tees, yard numbers, shadows. */
@@ -2321,7 +2417,7 @@ function playerNodeFlat(pid, p, slot){
     +   ' stroke-linecap="round" stroke-linejoin="round" opacity="0"/>'
     + '<g class="billboard">'
     +   '<g class="fig"><g transform="scale(' + tr.w.toFixed(3) + ',' + tr.t.toFixed(3) + ')">'
-    +     figure(p.color, (p.first || String(p.num)).toUpperCase(), false, tr, pose)
+    +     figure(p.color, SHOW_JERSEY_NAME ? (p.first || String(p.num)).toUpperCase() : '', false, tr, pose)
     +   '</g></g>'
     + '</g>'
     ;
@@ -2413,7 +2509,7 @@ function playerNodeSprite(pid, p, slot){
     +       '</svg>'
     +     '</g>'
     +   '</g>'
-    +   underName((p.first || String(p.num)).toUpperCase())
+    +   (SHOW_JERSEY_NAME ? underName((p.first || String(p.num)).toUpperCase()) : '')
     + '</g>'
     ;
   /* set by attribute, never concatenated into the markup above: the atlas URL
@@ -2694,6 +2790,10 @@ class PlayView {
        once, for every screen that mounts one. */
     setPovCam(null);
     setFieldView(load().settings.angle || 'cam');
+    /* Set on every mount, unconditionally — a mount that does not ask to hide
+       names gets them, so the flag can never survive from a prior Game-screen
+       mount into a screen that never touches it. */
+    setShowJerseyName(!this.opts.hideNames);
     this.play = play;
     this.V = play.variants[variant];
     this.lineup = lineup;
@@ -3143,6 +3243,10 @@ function routeWindow(V, slot, aspect){
    broadcast camera, the board, the mirror and a first-person eye (rule 16). */
 function staticFrame(play, variant, lineup, t, focus, win, opts){
   opts = opts || {};
+  /* Stills always carry names — this is the filmstrip, the walkthrough, every
+     thumbnail. Set explicitly rather than left ambient, so a still built right
+     after a Game-screen mount can never inherit that screen's names-off. */
+  setShowJerseyName(true);
   const V = play.variants[variant];
   const pcam = (opts.pov && focus) ? povCamFor(V, focus, t, !!opts.mirror, opts.aim) : null;
   setPovCam(pcam);
@@ -3422,7 +3526,14 @@ const DEFAULT_STATE = {
      it, and re-picking a play and a direction every time he opens the app is
      exactly the kind of work the cockpit exists to remove. */
   settings: { showStats:false, sound:true, angle:'cam', formation:DEFAULT_FORMATION,
-              boardPlay:0, callDir:'', boardMode:'off', boardCall:0 },
+              boardPlay:0, callDir:'', boardMode:'off', boardCall:0,
+              /* boardScreen: the Board opens on GAME, from a real game where
+                 the practice cockpit's own controls (23 Aug) were "WAY too many
+                 buttons so its confusing" at game speed. gameNames: colour, not
+                 a name, on the Game screen's field — "having the kids names
+                 didnt really work for us. the colors did" — off by default and
+                 a one-tap flip, because it was HIS finding, not a rule. */
+              boardScreen:'game', gameNames:false },
   primaries: {},         // pid -> slot he is learning when not in the lineup
   /* pid -> defensive slot he studies when he is not one of the defensive eight.
      DEVICE-PERSONAL, like activePlayer: a boy (or his dad) sets it on his own
@@ -5241,6 +5352,121 @@ function customSyncApply(list){
 }
 
 
+/* ---- gameday.js ---- */
+/* ===== moving a boy before the snap, live, on the Board =====
+   23 Aug 2026, from a real game: "the game is going quick... I would have
+   liked to be able to move with my finger the running back to put him either
+   side of the quarterback."
+
+   This is NOT a second editor. It is one narrow trick played on the one
+   already proven: `customVariant()` turns {starts, paths, carrier} into a real
+   animatable variant, and `cShift()` moves a boy's line WITH him when he is
+   dragged (rule 19's own gesture, in the editor's own words: "his line comes
+   with him, or it would no longer start on him"). A live formation tweak is
+   the SAME operation — pick up a canonical play's own starts/paths, override
+   the dragged slot, run it back through the same mini-derive — so it is
+   "indistinguishable from the renderer's point of view" for exactly the same
+   reason a drawn play is.
+
+   Session-local, on purpose, and stated plainly: GD_STARTS lives in memory,
+   never in localStorage, never in a coach-setup link, never anywhere near
+   plays.data.js or S.customPlays. A formation nudge made standing on the
+   sideline is true for this game and nobody else's, and it must not survive a
+   reload any more firmly than that — a coach who reloads mid-game gets the
+   book back, which is the safe direction to fail in. */
+
+const GD_STARTS = {};   /* { [play.n]: { [slot]: {x,y} } }, canonical space */
+
+/* The play's own starts/paths, straight off its FIRST variant — true for a
+   built-in (one canonical call) and for a drawn play (one variant, period).
+   No memoisation: this is eight object reads, not a hot loop, and a coach
+   editing a drawn play mid-game must see his own edit on the very next call
+   rather than a cached one from before he made it. */
+function gdCanonical(play){
+  const F = FORMATIONS[DEFAULT_FORMATION];
+  const V = play.variants[play.variantList[0]];
+  const starts = {}, paths = {};
+  F.slots.forEach(k => {
+    const s = V.slots[k];
+    if(!s) return;
+    starts[k] = { x:s.start.x, y:s.start.y };
+    if(s.legs && s.legs[0]) paths[k] = { d:s.legs[0].d };
+  });
+  return { starts:starts, paths:paths, carrier:V.carrierSlot };
+}
+
+/* canonical + whatever this game's drags have overridden, as one draft
+   customVariant() can eat. Every overridden slot's line is cShift()ed by the
+   SAME delta that moved him — his line comes with him, unchanged in shape. */
+function gdDraft(play){
+  const base = gdCanonical(play);
+  const ov = GD_STARTS[play.n] || {};
+  const starts = {}, paths = {};
+  Object.keys(base.starts).forEach(k => {
+    starts[k] = { x:base.starts[k].x, y:base.starts[k].y };
+    if(base.paths[k]) paths[k] = { d:base.paths[k].d };
+  });
+  Object.keys(ov).forEach(k => {
+    if(!base.starts[k]) return;
+    const ns = ov[k], os = base.starts[k];
+    starts[k] = { x:ns.x, y:ns.y };
+    if(base.paths[k]) paths[k] = { d:cShift(base.paths[k].d, ns.x - os.x, ns.y - os.y) };
+  });
+  return { name:play.name, kid:'gd', carrier:base.carrier, starts:starts, paths:paths };
+}
+
+/* SBMSA VI.A.2 again — the same three-on-the-line rule customValidate() checks
+   for a drawn play, checked here against a HYPOTHETICAL drop before it commits
+   to anything. A move that would leave the offence a man short on the line is
+   refused, not undone after the fact. */
+function gdOnLine(starts){
+  return Object.keys(starts).filter(k => Math.abs(starts[k].y - C_LOS) < 1).length;
+}
+function gdValidateDrop(play, slot, x, y){
+  const base = gdCanonical(play);
+  if(!base.starts[slot]) return { ok:false, error:'That boy is not in this formation.' };
+  const ov = Object.assign({}, GD_STARTS[play.n] || {});
+  ov[slot] = { x:x, y:y };
+  const hypothetical = {};
+  Object.keys(base.starts).forEach(k => { hypothetical[k] = ov[k] || base.starts[k]; });
+  if(gdOnLine(hypothetical) < 3)
+    return { ok:false, error:'Flag football needs 3 boys on the line. Leave him there, or move somebody else up.' };
+  return { ok:true };
+}
+function gdMove(play, slot, x, y){
+  const v = gdValidateDrop(play, slot, x, y);
+  if(!v.ok) return v;
+  GD_STARTS[play.n] = GD_STARTS[play.n] || {};
+  GD_STARTS[play.n][slot] = { x:x, y:y };
+  return { ok:true };
+}
+function gdHasOverride(play){
+  const o = GD_STARTS[play.n];
+  return !!(o && Object.keys(o).length);
+}
+function gdReset(play){ delete GD_STARTS[play.n]; }
+
+/* A play object PlayView.mount() can eat, carrying the tweaked formation under
+   its own variant key — everything downstream (ball, routes, sprites, mirror,
+   the filmstrip) is already built to read `play.variants[variant]` and does
+   not know or care that this one exists only in memory.
+
+   ALWAYS runs through customVariant(), even with no override at all — never
+   hands back `play` itself. The Game screen's own PlayView mutates
+   `view.V.slots[k].start` directly while a boy is being dragged, for a cheap
+   live preview (see cBoardGame). If the un-overridden fast path returned
+   `play` unchanged, `view.V` would be a live ALIAS of the same variant object
+   every other screen reads — PLAYS_ALL, presOpen(), a boy's own player
+   screen — and a drag nobody had committed yet would already be visible
+   everywhere else in the app. customVariant() always builds a fresh object
+   graph, which is what makes mutating it safe. */
+function gdPlayFor(play){
+  const V = customVariant(gdDraft(play));
+  const variants = Object.assign({}, play.variants); variants.gd = V;
+  return Object.assign({}, play, { variants:variants, variantList:['gd'], hasOption:false });
+}
+
+
 /* ---- ui-editor.js ---- */
 /* ===== the play editor =====
    A coach draws a play with his finger and it becomes a real play: it animates
@@ -6478,6 +6704,9 @@ function decoySpots(V, right){
   return out.slice(0,3);
 }
 function gLineUp(host, play, variant, V, slot, lineup, p, next){
+  /* This mini-game always shows the boy his own name — set explicitly, not
+     left ambient, so a stale Game-screen names-off can never leak in here. */
+  setShowJerseyName(true);
   const right = V.slots[slot].start;
   const spots = shuffleArr([right].concat(decoySpots(V, right)));
   ask(host, p.first + ', where do you line up?', 'Tap the ring you start in.');
@@ -7971,7 +8200,10 @@ function presOpen(play, variant, mirror){
 
    Setup — opponent, the week sheet, the per-boy job readout — has not been
    deleted, it has moved into the third drawer. None of it is touched mid-game. */
-function cBoard(host, repaint){
+/* The full cockpit — every control the Board had before 23 Aug — kept whole
+   and unchanged under PRACTICE. Nothing here was wrong; it was too much for a
+   game moving fast. See cBoard() for the split. */
+function cBoardPractice(host, repaint){
   const S = load();
   let mode = S.settings.boardMode === 'def' ? 'def' : 'off';
   /* anyPlay(), not PLAYS_BY_N: the last call a coach left on the Board may be
@@ -8432,6 +8664,210 @@ function cBoard(host, repaint){
   chips(); rightRail(); handles(); build();
 }
 
+/* ---- BOARD: the split, 23 Aug 2026 ----
+   A real game, from Vince: "the game is going quick... the coaching screen
+   board has WAY too many buttons so its confusing." Asked which of four things
+   he actually reaches for mid-series, he picked exactly two — PICK THE PLAY +
+   DIRECTION and SHOW A KID HIS JOB — and left SUB and LOG unchecked. That is
+   the whole spec: everything he picked stays on the screen he sees by default;
+   everything he did not pick moves one tap away, not gone.
+
+   So the Board is now two screens sharing one set of settings (the same call,
+   the same play, so switching between them never loses the coach's place):
+   GAME is the two things he picked, stripped to nothing else. PRACTICE is
+   cBoardPractice() above, completely unchanged — every button that was ever
+   here still is, one tap away. */
+function cBoard(host, repaint){
+  const S = load();
+  const screen = S.settings.boardScreen === 'practice' ? 'practice' : 'game';
+  host.insertAdjacentHTML('beforeend',
+    '<div class="seg gd-top">'
+    + '<button data-gdscreen="game"'+(screen==='game'?' class="on"':'')+'>Game</button>'
+    + '<button data-gdscreen="practice"'+(screen==='practice'?' class="on"':'')+'>Practice</button>'
+    + '</div>');
+  on(host,'[data-gdscreen]','click',(e,t)=>{
+    const S2 = load(); S2.settings.boardScreen = t.dataset.gdscreen; save();
+    repaint();
+  });
+  (screen === 'practice' ? cBoardPractice : cBoardGame)(host, repaint);
+}
+
+/* GAME: five play chips, a direction, the field, and one big button to show a
+   kid his job. That is the whole screen — everything else a coach might want
+   mid-series (subs, logging, defence, the angle, transport, +NEW, the week
+   sheet) is one tap away in PRACTICE, never deleted.
+
+   The field here is the birdseye diagram, always — not the broadcast camera.
+   Two reasons, and only one of them is convenience: a coach reading a
+   formation fast reads the diagram faster than a camera angle, and dragging a
+   boy on it is exact and cheap (`unprojectGround`'s 'top' branch is a straight
+   line, no perspective divide) where the broadcast camera would need a ray
+   cast per pointer move for a gesture nobody asked to see in 3-D. */
+function cBoardGame(host, repaint){
+  const S = load();
+  let cur = anyPlay(S.settings.boardPlay) || PLAYS_ALL[0];
+  let dir = ['Left','Right'].indexOf(S.settings.callDir) > -1 ? S.settings.callDir
+          : (callLocked(cur) ? 'Right' : callBaseDir(cur));
+  const mirrorNow = () => callMirror(cur, dir);
+  let view = null, running = false, drag = null, dropMsg = '';
+
+  function remember(){
+    const S2 = load();
+    S2.settings.boardPlay = cur.n;
+    if(!callLocked(cur)) S2.settings.callDir = dir;
+    save();
+  }
+
+  host.insertAdjacentHTML('beforeend',
+      '<div class="gdgame">'
+    +   '<div class="gd-chips" id="gdchips"></div>'
+    +   '<div class="gd-dirrow">'
+    +     '<div id="gddir"></div>'
+    +     '<button class="ck-btn" data-gdnames></button>'
+    +   '</div>'
+    +   '<div class="ck-call" id="gdcall"></div>'
+    +   '<div class="gd-field" id="gdfield"></div>'
+    +   '<p class="tiny gd-err" id="gderr" hidden></p>'
+    +   '<button class="ck-btn ck-show gd-show" data-gdshow>Show the kids</button>'
+    + '</div>');
+
+  function chips(){
+    const list = playsCallable();
+    $('#gdchips',host).innerHTML = list.map(p =>
+      '<button class="ck-chip'+(p.n===cur.n?' on':'')+(p.custom?' ck-new':'')+'" data-gdp="'+p.n+'">'
+      + (p.custom ? '<span class="pen">&#9998;</span>' : '')
+      + '<b>'+esc2(kidName(p))+'</b></button>').join('');
+  }
+  function dirRow(){
+    $('#gddir',host).innerHTML = callLocked(cur)
+      ? '<div class="ck-lock">MID<br><i>locked</i></div>'
+      : '<div class="seg ck-dir">' + callDirs(cur).map(d =>
+          '<button data-gddir="'+d+'"'+(d===dir?' class="on"':'')+'">'+esc2(d.charAt(0))+'</button>'
+        ).join('') + '</div>';
+    const on = !!S.settings.gameNames;
+    $('[data-gdnames]',host).textContent = on ? 'Names: on' : 'Names: off';
+    $('[data-gdnames]',host).classList.toggle('on', on);
+  }
+  function callbar(){
+    $('#gdcall',host).innerHTML = callParts(cur, mirrorNow())
+      .map(w=>'<b>'+esc2(String(w).toUpperCase())+'</b>').join('<i>·</i>')
+      + (gdHasOverride(cur)
+          ? '<button class="ck-x gd-reset" data-gdreset title="Back to the book&#39;s spot">&#8635;</button>'
+          : '');
+  }
+
+  /* the drag: pointerdown on a boy picks him up, pointermove drags him with a
+     grab OFFSET (rule: never snap his marker onto the fingertip, or he jumps
+     the instant he is touched), pointerup commits through gdMove() — which
+     re-derives his line so it still starts on him (rule 19) and refuses a
+     drop that would leave fewer than three boys on the line. A rejected drop
+     snaps him straight back; nothing is left half-moved. */
+  function fieldSvg(){ return view && view.svg; }
+  function toCanonical(dispX, dispY){
+    return { x: view.mirror ? MIRX(dispX) : dispX, y: dispY };
+  }
+  function toDisplay(cx, cy){
+    return { x: view.mirror ? MIRX(cx) : cx, y: cy };
+  }
+  function ptWorld(ev){
+    const svg = fieldSvg(); if(!svg) return null;
+    const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+    const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
+    return unprojectGround(loc.x, loc.y);
+  }
+  function showErr(msg){
+    dropMsg = msg;
+    const p = $('#gderr',host);
+    if(msg){ p.hidden = false; p.textContent = msg; }
+    else { p.hidden = true; p.textContent = ''; }
+  }
+  function onDown(ev){
+    if(running) return;
+    const node = ev.target.closest && ev.target.closest('.fld-plr[data-slot]');
+    if(!node || !fieldSvg() || !fieldSvg().contains(node)) return;
+    const slot = node.dataset.slot;
+    const startCanon = view.V.slots[slot] && view.V.slots[slot].start;
+    if(!startCanon) return;
+    const w0 = ptWorld(ev); if(!w0) return;
+    const dispStart = toDisplay(startCanon.x, startCanon.y);
+    drag = { slot:slot, offX: dispStart.x - w0.x, offY: dispStart.y - w0.y,
+              from: { x:startCanon.x, y:startCanon.y }, id: ev.pointerId };
+    try{ fieldSvg().setPointerCapture(ev.pointerId); }catch(e){}
+    showErr('');
+  }
+  function onMove(ev){
+    if(!drag || ev.pointerId !== drag.id) return;
+    const w = ptWorld(ev); if(!w) return;
+    ev.preventDefault();
+    const disp = { x: w.x + drag.offX, y: w.y + drag.offY };
+    const canon = toCanonical(disp.x, disp.y);
+    view.V.slots[drag.slot].start = { x: canon.x, y: canon.y };
+    view.seek(0, true);
+  }
+  function onUp(ev){
+    if(!drag || (ev && ev.pointerId !== drag.id)) return;
+    const d = drag; drag = null;
+    const st = view.V.slots[d.slot].start;
+    const v = gdValidateDrop(cur, d.slot, st.x, st.y);
+    if(v.ok){
+      gdMove(cur, d.slot, st.x, st.y);
+      buzz(14);
+      build();
+    } else {
+      view.V.slots[d.slot].start = d.from;
+      view.seek(0, true);
+      showErr(v.error);
+      setTimeout(()=>{ if(dropMsg === v.error) showErr(''); }, 2600);
+    }
+  }
+
+  function build(){
+    if(view){ view.destroy(); view = null; }
+    running = false;
+    chips(); dirRow(); callbar();
+    const h = $('#gdfield',host); h.innerHTML = '';
+    const st = el('<div class="stage" style="border-radius:12px;overflow:hidden;position:relative"></div>');
+    h.appendChild(st);
+    const gp = gdPlayFor(cur);
+    view = new PlayView(st, { rich:true, hideNames: !S.settings.gameNames });
+    view.mount(gp, gp.variantList[0], lineupFor(cur.n), null, 'wide');
+    view.setMirror(mirrorNow());
+    /* Game's field is always the diagram, whatever angle Practice or a prior
+       screen left the shared VIEW in — set AFTER mount(), which re-reads the
+       stored angle, and never touched again until the next build(). */
+    setFieldView('top');
+    view.seek(0, true);
+    view.onEnd = () => { running = false; };
+    st.addEventListener('pointerdown', onDown);
+    st.addEventListener('pointermove', onMove);
+    st.addEventListener('pointerup', onUp);
+    st.addEventListener('pointercancel', onUp);
+    st.addEventListener('click', (e)=>{
+      if(drag || e.target.closest('.fld-plr[data-slot]')) return;
+      if(running){ view.stop(); view.seek(0, true); setFieldView('top'); running = false; }
+      else { running = true; view.start(); }
+    });
+  }
+
+  on(host,'[data-gdp]','click',(e,t)=>{
+    cur = anyPlay(+t.dataset.gdp) || cur;
+    if(['Left','Right'].indexOf(dir) === -1) dir = callBaseDir(cur);
+    remember(); build(); buzz(10);
+  });
+  on(host,'[data-gddir]','click',(e,t)=>{
+    dir = t.dataset.gddir === 'Left' ? 'Left' : 'Right';
+    remember(); build(); buzz(10);
+  });
+  on(host,'[data-gdnames]','click',()=>{
+    const S2 = load(); S2.settings.gameNames = !S2.settings.gameNames; save();
+    build();
+  });
+  on(host,'[data-gdreset]','click',()=>{ gdReset(cur); build(); buzz(10); });
+  on(host,'[data-gdshow]','click',()=>{ presOpen(cur, cur.variantList[0], mirrorNow()); });
+
+  build();
+}
+
 /* ---- PROGRESS ---- */
 function cProg(host){
   host.insertAdjacentHTML('beforeend',
@@ -8573,6 +9009,12 @@ function boot(){
       callMirror:callMirror, callBaseDir:callBaseDir,
       progressPct:progressPct, masteredCount:masteredCount, isUnlocked:isUnlocked,
       slotPosAt:slotPosAt, ballPosAt:ballPosAt, sample:sample, reset:reset,
+      /* the Game screen's live drag, sweepable the same way: nothing here is
+         on window, so proving a formation move round-trips correctly and a
+         bad drop is refused needs a handle from outside too. */
+      unprojectGround:unprojectGround, gdMove:gdMove, gdReset:gdReset,
+      gdHasOverride:gdHasOverride, gdPlayFor:gdPlayFor, gdValidateDrop:gdValidateDrop,
+      gdDraft:gdDraft, gdCanonical:gdCanonical,
       go:go, SLOT_POS:SLOT_POS, FORMATIONS:FORMATIONS,
       DEFAULT_FORMATION:DEFAULT_FORMATION };
   }
