@@ -661,6 +661,21 @@ h3.dsp{font-size:22px}
 .fr .ft{flex:1 1 auto;color:var(--ink-2)}
 .fr .fa{flex:0 0 auto;font-size:10.5px;color:var(--ink-3);white-space:nowrap}
 
+/* ===== the lineup, on a field =====
+   The picture is capped in height so the sideline strip and the roster below it
+   are still reachable without scrolling past the thing you came for. */
+.fwrap{border-radius:var(--r-m);overflow:hidden;border:2px solid var(--line-2);
+  box-shadow:var(--shadow-1);background:#12301D}
+.fsvg{display:block;width:100%;max-height:46vh;touch-action:none;user-select:none;
+  -webkit-user-select:none}
+.fm{cursor:grab}
+.fm .hit{pointer-events:all}
+.fm circle,.fm text{pointer-events:none}
+.fm.lift{opacity:.35}
+.fm.over circle:nth-of-type(2){stroke:#FFFFFF;stroke-width:5}
+.fm.pick circle:nth-of-type(2){stroke:var(--silver-lt);stroke-width:5}
+.fm.empty circle:nth-of-type(2){stroke-dasharray:5 4}
+
 </style>
 </head>
 <body>
@@ -674,6 +689,7 @@ const SLOTS=[{"k":"QB","name":"Quarterback","short":"QB","group":"QB","kid":"You
 const BASE_LINEUP={"QB":"brock","RB":"jaxson","WR":"vince","LT":"warren","LG":"robert","C":"turner","RG":"hudson","RT":"kyler"};
 const LEARNS={"brock":"QB","jaxson":"RB","vince":"WR","zander":"WR","robert":"LG","turner":"C","hudson":"RG","kyler":"RT","connor":"RB","gio":"RB","warren":"LT"};
 const LINEUP_SEED=4;
+const SLOT_POS={"LT":{"x":372,"y":340},"LG":{"x":436,"y":340},"C":{"x":500,"y":340},"RG":{"x":564,"y":340},"RT":{"x":628,"y":340},"QB":{"x":500,"y":458},"RB":{"x":410,"y":452},"WR":{"x":812,"y":340}};
 const FORMATIONS={"base":{"name":"Base","sub":"Five up front, one receiver, shotgun","why":"The whole book runs from this. Only the WR side and the RB side change.","slots":["QB","RB","WR","LT","LG","C","RG","RT"],"olx":{"LT":372,"LG":436,"C":500,"RG":564,"RT":628}}};
 const DEFAULT_FORMATION="base";
 const RULES={"division":"SBMSA Junior Varsity Flag","onField":8,"rosterRange":"10-14","field":{"length":40,"endZone":10,"huddleZone":10,"widthMin":40,"widthMax":53.3,"note":"Possession always begins at the 40-yard line at the right hash. Offenses always move in the same direction."},"game":{"quarters":4,"quarterMinutes":13,"halftimeMinutes":5},"scoring":{"touchdown":6,"patRun":1,"patPass":2,"patFrom":3},"downs":"Four downs to advance the ball into the next ten-yard zone.","key":[{"id":"los","title":"Three on the line","rule":"A minimum of 3 players must be on the offensive line of scrimmage at the snap.","cite":"VI.A.2"},{"id":"snap","title":"Snap between the legs","rule":"All center snaps must be made between the center’s legs. A false movement of the football by the center after he is set shall constitute encroachment.","cite":"VII.A"},{"id":"motion","title":"One man in motion","rule":"Junior Varsity: Only one player is allowed to be in motion at the snap and his movement must be parallel or away from the line of scrimmage and must be continuous.","cite":"VI.D.2","why":"Every \"-Go\" call in this playbook is legal, but only one man may be moving. Freshman division allows no motion at all."},{"id":"screen","title":"Screen blocking only","rule":"Only screen blocking is permitted. \"Screen blocking\" is defined as obstructing the rusher’s path to the quarterback or ball carrier, with any part of the body except head, hips, hands, elbows, and legs. A screener may not leave his feet to screen. The screener may not step into the rusher.","cite":"VIII.A","why":"No hands. This is why the app teaches blocking as \"get in his way\", never \"hit him\"."},{"id":"stance","title":"No down stance except the center","rule":"No three or four point stances are permitted except for the center.","cite":"VI.E.1"},{"id":"minplay","title":"Two full quarters, every player","rule":"Each player must play a minimum of two full quarters.","cite":"VI.B.1","why":"Eleven players, eight on the field. Coach mode tracks this."},{"id":"shift","title":"Shifts must set","rule":"Junior Varsity: One or more offensive players may be shifting their position at the same time prior to the snap. Their movement may be in any direction but they must become set for one full count before the ball is snapped or before another player can go in motion prior to the snap.","cite":"VI.C.2"},{"id":"guard","title":"No flag guarding","rule":"The ball carrier shall not protect his flags by blocking with his hand, arm or head, the opportunity to pull his flags.","cite":"III (flag guarding)"}],"notOurDivision":["The five-carry-per-game limit is Freshman only. JV has no carry cap.","Freshman allows no motion and no shifting. JV allows both."]};
@@ -4268,10 +4284,200 @@ function gHistory(host, repaint, live, compact){
 }
 
 
+/* ---- ui-field.js ---- */
+/* ===== the lineup, on a field =====
+   Replaces the two tabs a coach had to move between mid-series. Swap was a list
+   of rows and Lineup was a table of dropdowns, and neither looked like the thing
+   in front of him: "the left guard" is a POSITION ON A FIELD, and finding it in
+   an alphabetical list while eight kids wait is the wrong kind of work.
+
+   So: the eight are drawn where they actually line up, X's-and-O's style, and a
+   boy is moved by dragging him. Offence and defence use the same code — only the
+   slot table and the coordinates differ.
+
+   Coordinates come from SLOT_POS / D_BASE, the same numbers the plays are drawn
+   from, and the build asserts the five linemen match the plays exactly. A
+   diagram that quietly disagreed with the formation would be worse than a list. */
+
+let FSIDE = 'off';        // 'off' | 'def'
+let FPICK = null;         // tap-to-select fallback
+let FDRAG = null;
+
+/* The diagram's own little world, framed PER SIDE. One shared box that covered
+   both had to span the safety at y=92 and the quarterback at y=458, which left
+   most of the picture empty grass and shrank the markers a coach is trying to
+   hit with a thumb. Wide enough either way that the receiver is never clipped. */
+const FVIEWS = {
+  off: { x0:190, x1:870, y0:272, y1:516 },   /* +16 below the QB: his NAME sits 45 under him and was clipped */
+  def: { x0:190, x1:870, y0:52,  y1:392 }
+};
+function fview(){ return FVIEWS[FSIDE] || FVIEWS.off; }
+
+function fieldSideDef(){
+  return FSIDE === 'off'
+    ? { slots: fieldSlots(), pos: SLOT_POS, map: load().lineups.base, label:'Offense' }
+    : { slots: D_SLOTS,      pos: D_BASE,   map: dLineupGet(),        label:'Defense' };
+}
+
+function cFieldLineup(host, repaint){
+  const D = fieldSideDef();
+  const keys = D.slots.map(s => s.k);
+  const onField = keys.map(k => D.map[k]).filter(Boolean);
+  const bench = PLAYERS.filter(p => onField.indexOf(p.id) === -1);
+  const FV = fview();
+  const W = FV.x1 - FV.x0, H = FV.y1 - FV.y0;
+
+  /* One marker per job. Offence gets a filled disc in the boy's colour (he is a
+     person); defence gets a ring, so the two sides never read alike even at a
+     glance on a phone in the sun. */
+  const marker = (s) => {
+    const pid = D.map[s.k], pl = pid ? PLAYER_BY_ID[pid] : null;
+    const pt = D.pos[s.k];
+    if(!pt) return '';
+    const picked = FPICK && (FPICK.pid === pid || FPICK.slot === s.k);
+    const col = pl ? pl.color : '#7C8A93';
+    const ink = pl && isLight(pl.color) ? '#14231C' : '#FFFFFF';
+    return '<g class="fm'+(picked?' pick':'')+(pl?'':' empty')+'"'
+      + ' data-fslot="'+s.k+'" data-fpid="'+(pid||'')+'"'
+      + ' transform="translate('+pt.x+','+pt.y+')">'
+      /* a generous invisible target: 26px of visible disc is not a finger */
+      + '<circle class="hit" r="34" fill="transparent"/>'
+      + (FSIDE === 'off'
+          ? '<circle r="25" fill="'+col+'" stroke="#08150E" stroke-width="3"/>'
+            + '<circle r="25" fill="none" stroke="#FFFFFF" stroke-width="1.4" opacity=".5"/>'
+          : '<circle r="25" fill="rgba(8,21,14,.55)" stroke="'+col+'" stroke-width="4"/>')
+      + '<text y="7" text-anchor="middle" font-family="Big Shoulders Display,Arial"'
+      +   ' font-size="21" font-weight="800" fill="'+(FSIDE==='off'?ink:col)+'">'
+      +   esc(pl ? pl.first[0].toUpperCase() : '?') + '</text>'
+      + '<text y="45" text-anchor="middle" font-family="Big Shoulders Display,Arial"'
+      +   ' font-size="17" font-weight="800" fill="#FFFFFF" letter-spacing=".03em"'
+      +   ' paint-order="stroke" stroke="rgba(6,16,10,.9)" stroke-width="4">'
+      +   esc(pl ? pl.first.toUpperCase() : s.k) + '</text>'
+      + '<text y="-31" text-anchor="middle" font-family="Big Shoulders Display,Arial"'
+      +   ' font-size="14" font-weight="800" fill="#9FB0BC" letter-spacing=".1em">'
+      +   esc(s.k) + '</text>'
+      + '</g>';
+  };
+
+  host.insertAdjacentHTML('beforeend',
+    '<div class="seg" style="margin-bottom:9px">'
+    + '<button data-fside="off" class="'+(FSIDE==='off'?'on':'')+'">Offense</button>'
+    + '<button data-fside="def" class="'+(FSIDE==='def'?'on':'')+'">Defense</button></div>'
+    + '<p class="tiny muted" style="margin:0 0 7px">'
+    + (FPICK ? 'Now tap where <b>'+esc2(FPICK.name)+'</b> goes.'
+             : 'Drag a boy to another spot to trade them. Drag up from the sideline to send him in.')
+    + '</p>'
+    + '<div class="fwrap"><svg class="fsvg" viewBox="'+FV.x0+' '+FV.y0+' '+W+' '+H+'"'
+    +   ' preserveAspectRatio="xMidYMid meet">'
+    /* the field, flat and quiet: this screen is about the eight, not the turf */
+    + '<rect x="'+FV.x0+'" y="'+FV.y0+'" width="'+W+'" height="'+H+'" fill="#12301D"/>'
+    + [100,180,260,420,500].filter(y=>y>FV.y0+8&&y<FV.y1-8)
+        .map(y=>'<line x1="'+FV.x0+'" y1="'+y+'" x2="'+FV.x1+'" y2="'+y
+        +'" stroke="#FFFFFF" stroke-width="1.2" opacity=".13"/>').join('')
+    + '<line x1="'+FV.x0+'" y1="340" x2="'+FV.x1+'" y2="340" stroke="#FFFFFF"'
+    +   ' stroke-width="3.4" opacity=".85"/>'
+    + '<text x="'+(FV.x0+8)+'" y="332" font-family="Big Shoulders Display,Arial"'
+    +   ' font-size="15" font-weight="800" fill="#FFFFFF" opacity=".6">LOS</text>'
+    + D.slots.map(marker).join('')
+    + '</svg></div>'
+    + '<p class="lbl" style="margin:11px 0 6px">Sideline &middot; '+bench.length+'</p>'
+    + '<div class="astrip" data-fzone="bench">'
+    + (bench.length ? bench.map(p =>
+        '<div class="arow mini'+(FPICK && FPICK.pid===p.id?' pick':'')+'"'
+        + ' data-fslot="" data-fpid="'+p.id+'">'
+        + figChip(p, learnSlot(p.id, PLAYS_ALL[0].n))
+        + '<b>'+esc2(p.first)+'</b></div>').join('')
+        : '<p class="tiny muted" style="padding:6px 2px">Everybody is on the field.</p>')
+    + '</div>');
+
+  const commit = (pid, slot) => {
+    if(!slot) return;
+    if(FSIDE === 'off') setBaseSlot(slot, pid); else setDSlot(slot, pid);
+  };
+  /* Same single rule the row version used: every drop is a SWAP, which cannot
+     leave a hole in the eight or put a boy in two places. */
+  const trade = (aPid, aSlot, bPid, bSlot) => {
+    if(!aPid && !bPid) return false;
+    if(aSlot && bSlot){
+      const m = FSIDE === 'off' ? load().lineups.base : dLineupGet();
+      m[aSlot] = bPid || ''; m[bSlot] = aPid || '';
+      journal(FSIDE === 'off' ? 'lineup' : 'defense', {slot:aSlot, pid:bPid||'', prev:aPid||''});
+      save(); return true;
+    }
+    if(bSlot && aPid){ commit(aPid, bSlot); return true; }
+    if(aSlot && bPid){ commit(bPid, aSlot); return true; }
+    return false;
+  };
+
+  on(host,'[data-fside]','click',(e,t)=>{ FSIDE = t.dataset.fside; FPICK = null; repaint(); });
+
+  const targetAt = (x, y) => {
+    const el = document.elementFromPoint(x, y);
+    if(!el) return null;
+    return el.closest('[data-fslot]');
+  };
+  const clearOver = () => $$('[data-fslot]', host).forEach(n => n.classList.remove('over'));
+
+  host.addEventListener('pointerdown', e => {
+    const n = e.target.closest && e.target.closest('[data-fslot]');
+    if(!n || !host.contains(n) || !n.dataset.fpid) return;
+    FDRAG = { node:n, pid:n.dataset.fpid, slot:n.dataset.fslot,
+              x0:e.clientX, y0:e.clientY, live:false, id:e.pointerId };
+    try{ n.setPointerCapture(e.pointerId); }catch(err){}
+  });
+  host.addEventListener('pointermove', e => {
+    if(!FDRAG || e.pointerId !== FDRAG.id) return;
+    const dx = e.clientX - FDRAG.x0, dy = e.clientY - FDRAG.y0;
+    if(!FDRAG.live){
+      if(dx*dx + dy*dy < 49) return;
+      FDRAG.live = true;
+      FDRAG.node.classList.add('lift');
+      buzz(9);
+    }
+    clearOver();
+    const t = targetAt(e.clientX, e.clientY);
+    if(t && t !== FDRAG.node) t.classList.add('over');
+    e.preventDefault();
+  });
+  const finish = e => {
+    if(!FDRAG || (e && e.pointerId !== FDRAG.id)) return;
+    const d = FDRAG; FDRAG = null;
+    d.node.classList.remove('lift');
+    clearOver();
+    if(!d.live){ tapPick(d.pid, d.slot); return; }
+    const t = e ? targetAt(e.clientX, e.clientY) : null;
+    if(!t || t === d.node) return repaint();
+    if(trade(d.pid, d.slot, t.dataset.fpid || '', t.dataset.fslot || '')) buzz(14);
+    FPICK = null; repaint();
+  };
+  host.addEventListener('pointerup', finish);
+  host.addEventListener('pointercancel', finish);
+
+  function tapPick(pid, slot){
+    if(!FPICK){
+      FPICK = pid ? { pid:pid, slot:slot, name:PLAYER_BY_ID[pid].first }
+                  : { pid:'', slot:slot, name:slot };
+      return repaint();
+    }
+    if(FPICK.pid === pid){ FPICK = null; return repaint(); }
+    trade(FPICK.pid, FPICK.slot, pid, slot);
+    FPICK = null; buzz(12); repaint();
+  }
+
+  /* The rest of what the old Lineup tab did, below the picture: who is learning
+     what, numbers, colours, minutes. Kept, because it is real work — it just is
+     not what a coach needs mid-series, so it goes underneath. */
+  cActivity(host, repaint, 6);
+  cRoster(host, repaint);
+}
+
+
 /* ---- ui-coach.js ---- */
 /* ===== COACH — four things, each doing one job ===== */
-const CTABS = [{k:'swap',n:'Swap'},{k:'lineup',n:'Lineup'},{k:'plays',n:'Offense'},{k:'def',n:'Defense'},{k:'board',n:'Board'},{k:'game',n:'Game'},{k:'prog',n:'Progress'}];
-let CTAB = 'swap';
+/* Swap and Lineup were two tabs doing one job, and a coach mid-series had to
+   guess which. They are now one screen that looks like a field. */
+const CTABS = [{k:'lineup',n:'Lineup'},{k:'plays',n:'Offense'},{k:'def',n:'Defense'},{k:'board',n:'Board'},{k:'game',n:'Game'},{k:'prog',n:'Progress'}];
+let CTAB = 'lineup';
 
 function scrCoach(){
   const n = el('<div class="scr">'
@@ -4292,7 +4498,7 @@ function scrCoach(){
     const old = $('#ct',n);
     const h = el('<div id="ct" style="margin-top:14px"></div>');
     old.replaceWith(h);
-    ({swap:cSwap, lineup:cLineup, plays:cPlays, def:cDef, board:cBoard, game:cGame, prog:cProg})[CTAB](h, paint);
+    ({lineup:cFieldLineup, plays:cPlays, def:cDef, board:cBoard, game:cGame, prog:cProg})[CTAB](h, paint);
   }
   paint();
   return n;
@@ -4318,188 +4524,14 @@ function playerOptions(sel){
     + esc2(p.first+' #'+p.num)+'</option>').join('');
 }
 
-/* ---- SWAP: drag the boys around ----
-   The sideline problem this solves: a boy comes off and somebody has to take
-   his spot RIGHT NOW, while eight kids are looking at you. Tapping a man then
-   tapping a destination is two deliberate acts and it was too slow — a coach
-   holding a phone in one hand wants to grab a boy and drop him where he goes.
-
-   So: drag. Every drop is a SWAP, which is the one rule that can never leave a
-   hole in the eight or put a boy in two places. Field on field trades their
-   positions; bench on field sends him in and the other one off. A drag that
-   never travels more than a few pixels falls back to the old tap-tap, because
-   dragging is hopeless with gloves on and some coaches will just tap. */
-let SWAP_SIDE = 'off';
-let SWAP_PICK = null;
-let DRAG = null;
-
-/* The boy himself, not a coloured disc. Same figure the field draws, so the
-   card a coach drags is recognisably the player he is about to move. */
+/* The boy himself, not a coloured disc. Same figure the field draws, so the card
+   a coach drags is recognisably the player he is about to move. Used by the
+   sideline strip on the lineup screen. */
 function figChip(p, slot){
   return '<svg class="afig" viewBox="-25 -40 50 62" aria-hidden="true">'
     + figure(p.color, p.num, true, traitsFor(p.id, slot || 'RB')) + '</svg>';
 }
 
-function cSwap(host, repaint){
-  const S = load();
-  /* fieldSlots(), not SLOTS: nine jobs exist, this formation fields eight of
-     them. Showing all nine here would put a left tackle on a field that has no
-     left tackle. */
-  const slots = SWAP_SIDE === 'off' ? fieldSlots() : D_SLOTS;
-  const map = SWAP_SIDE === 'off' ? S.lineups.base : dLineupGet();
-  const keys = slots.map(s => s.k);
-  const onField = keys.map(k => map[k]).filter(Boolean);
-  const bench = PLAYERS.filter(p => onField.indexOf(p.id) === -1);
-
-  const row = (pid, slotK) => {
-    const pl = pid ? PLAYER_BY_ID[pid] : null;
-    const picked = SWAP_PICK && (SWAP_PICK.pid === pid || (SWAP_PICK.slot && SWAP_PICK.slot === slotK));
-    return '<div class="arow'+(picked?' pick':'')+(pl?'':' empty')+'"'
-      + ' data-swapslot="'+slotK+'" data-swappid="'+(pid||'')+'">'
-      + '<span class="apos">'+esc2(slotK)+'</span>'
-      + (pl ? figChip(pl, slotK) + '<b>'+esc2(pl.first)+'</b><span class="anum">'+esc2(pl.num)+'</span>'
-            : '<span class="amt">empty \u2014 drop a boy here</span>')
-      + '<span class="agrip" aria-hidden="true"><i></i><i></i><i></i></span></div>';
-  };
-  /* The sideline is a strip, not eight more full-width rows. Three spare boys
-     stacked like starters pushed the whole thing off an iPhone screen, and the
-     one thing this tab has to be is visible all at once. */
-  const mini = p =>
-    '<div class="arow mini'+(SWAP_PICK && SWAP_PICK.pid===p.id?' pick':'')+'"'
-    + ' data-swapslot="" data-swappid="'+p.id+'">'
-    + figChip(p, learnSlot(p.id, PLAYS_ALL[0].n))
-    + '<b>'+esc2(p.first)+'</b></div>';
-
-  host.insertAdjacentHTML('beforeend',
-    '<div class="seg" style="margin-bottom:10px">'
-    + '<button data-side="off" class="'+(SWAP_SIDE==='off'?'on':'')+'">Offense</button>'
-    + '<button data-side="def" class="'+(SWAP_SIDE==='def'?'on':'')+'">Defense</button></div>'
-    /* One formation in the book right now, so the picker is noise. It comes back
-       on its own the moment plays.data.js declares a second one. */
-    + (SWAP_SIDE === 'off' && Object.keys(FORMATIONS).length > 1
-        ? '<div class="seg tiny" style="margin-bottom:9px">'
-          + Object.keys(FORMATIONS).map(k =>
-              '<button data-form="'+k+'" class="'+(activeFormation()===k?'on':'')+'">'
-              + esc2(FORMATIONS[k].name)+'</button>').join('')
-          + '</div>'
-          + '<p class="tiny muted" style="margin:0 0 9px">'
-          + esc2(formationDef().sub) + ' &middot; ' + esc2(formationDef().why) + '</p>'
-        : '')
-    + '<p class="tiny muted" style="margin:0 0 8px">'
-    + (SWAP_PICK
-        ? 'Now tap where <b>'+esc2(SWAP_PICK.name)+'</b> goes.'
-        : 'Drag a boy onto another to trade them.')
-    + '</p>'
-    + '<div class="alist" data-zone="field">'
-    + slots.map(s => row(map[s.k], s.k)).join('') + '</div>'
-    + '<p class="lbl" style="margin:11px 0 6px">Sideline &middot; '+bench.length+'</p>'
-    + '<div class="astrip" data-zone="bench">'
-    + (bench.length ? bench.map(mini).join('')
-        : '<p class="tiny muted" style="padding:6px 2px">Everybody is on the field.</p>')
-    + '</div>'
-    + (SWAP_PICK ? '<button class="btn" style="margin-top:12px" data-swapcancel>Cancel</button>' : ''));
-
-  const commit = (pid, slot) => {
-    if(!slot) return;
-    if(SWAP_SIDE === 'off') setBaseSlot(slot, pid); else setDSlot(slot, pid);
-  };
-  /* One rule for every drop: the two cards exchange places. Whichever of them
-     holds a field slot gives it up to the other, and setBaseSlot/setDSlot send
-     the displaced boy to where the mover came from — the bench, if that is
-     where he was. Two bench boys have nothing to exchange. */
-  const trade = (aPid, aSlot, bPid, bSlot) => {
-    if(!aPid && !bPid) return false;
-    if(aSlot && bSlot){
-      const m = SWAP_SIDE === 'off' ? load().lineups.base : dLineupGet();
-      m[aSlot] = bPid || ''; m[bSlot] = aPid || '';
-      journal('trade', {a:aPid, b:bPid, side:SWAP_SIDE});
-      save(); return true;
-    }
-    if(bSlot && aPid){ commit(aPid, bSlot); return true; }
-    if(aSlot && bPid){ commit(bPid, aSlot); return true; }
-    return false;
-  };
-
-  on(host,'[data-side]','click',(e,t)=>{ SWAP_SIDE = t.dataset.side; SWAP_PICK = null; repaint(); });
-  on(host,'[data-form]','click',(e,t)=>{ setActiveFormation(t.dataset.form); SWAP_PICK = null; repaint(); });
-  on(host,'[data-swapcancel]','click',()=>{ SWAP_PICK = null; repaint(); });
-
-  /* ---- drag ---- */
-  const rows = () => $$('.arow', host);
-  const rowAt = (x, y) => {
-    const el = document.elementFromPoint(x, y);
-    return el ? el.closest('.arow') : null;
-  };
-  const clearOver = () => rows().forEach(r => r.classList.remove('over'));
-
-  host.addEventListener('pointerdown', e => {
-    const r = e.target.closest && e.target.closest('.arow');
-    if(!r || !host.contains(r)) return;
-    if(!r.dataset.swappid) return;                 // an empty slot has nothing to pick up
-    DRAG = { row:r, pid:r.dataset.swappid, slot:r.dataset.swapslot,
-             x0:e.clientX, y0:e.clientY, live:false, id:e.pointerId };
-    /* capture keeps the drag alive when the finger leaves the row, but throws
-       for any pointer id the browser does not own — never let that kill the
-       gesture, the drag works without it */
-    try{ r.setPointerCapture(e.pointerId); }catch(err){}
-  });
-  host.addEventListener('pointermove', e => {
-    if(!DRAG || e.pointerId !== DRAG.id) return;
-    const dx = e.clientX - DRAG.x0, dy = e.clientY - DRAG.y0;
-    if(!DRAG.live){
-      if(dx*dx + dy*dy < 49) return;               // 7px: below this it is a tap
-      DRAG.live = true;
-      DRAG.row.classList.add('lift');
-      /* the ghost has to be transparent to hit-testing or elementFromPoint
-         returns the ghost on every single move and nothing ever highlights */
-      const g = DRAG.row.cloneNode(true);
-      const b = DRAG.row.getBoundingClientRect();
-      g.className = 'arow ghost';
-      g.style.cssText = 'position:fixed;left:'+b.left+'px;top:'+b.top+'px;width:'+b.width
-        + 'px;pointer-events:none;z-index:90';
-      document.body.appendChild(g);
-      DRAG.ghost = g; DRAG.bx = b.left; DRAG.by = b.top;
-      buzz(9);
-    }
-    DRAG.ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.03)';
-    clearOver();
-    const t = rowAt(e.clientX, e.clientY);
-    if(t && t !== DRAG.row) t.classList.add('over');
-    e.preventDefault();
-  });
-  const finish = e => {
-    if(!DRAG || (e && e.pointerId !== DRAG.id)) return;
-    const d = DRAG; DRAG = null;
-    if(d.ghost) d.ghost.remove();
-    d.row.classList.remove('lift');
-    clearOver();
-    if(!d.live){
-      /* a tap: keep the old two-step, it still works and some coaches prefer it */
-      tapPick(d.pid, d.slot);
-      return;
-    }
-    const t = e ? rowAt(e.clientX, e.clientY) : null;
-    if(!t || t === d.row) return repaint();
-    if(trade(d.pid, d.slot, t.dataset.swappid || '', t.dataset.swapslot || '')) buzz(14);
-    SWAP_PICK = null;
-    repaint();
-  };
-  host.addEventListener('pointerup', finish);
-  host.addEventListener('pointercancel', finish);
-
-  function tapPick(pid, slot){
-    if(!SWAP_PICK){
-      SWAP_PICK = pid ? { pid:pid, slot:slot, name:PLAYER_BY_ID[pid].first }
-                      : { pid:'', slot:slot, name:slot };
-      return repaint();
-    }
-    if(SWAP_PICK.pid === pid){ SWAP_PICK = null; return repaint(); }
-    trade(SWAP_PICK.pid, SWAP_PICK.slot, pid, slot);
-    SWAP_PICK = null; buzz(12); repaint();
-  }
-}
-
-/* ---- DEFENSE tab ---- */
 function cDef(host, repaint){
   host.insertAdjacentHTML('beforeend',
     '<p class="tiny muted" style="margin:0 0 12px">Four calls. Each one answers something '
@@ -4556,7 +4588,7 @@ function cActivity(host, repaint, limit){
           + '<span class="ft">'+esc2(editSentence(e).replace(e.who + ' ', ''))+'</span>'
           + '<span class="fa">'+esc2(ago(e.at))+'</span></div>').join('') + '</div>'
       : '<p class="tiny muted" style="margin:8px 0 0">No changes yet. Move a boy in '
-        + '<b>Swap</b> and it shows up here.</p>')
+        + '<b>Lineup</b> and it shows up here.</p>')
     + (NET.enabled() ? '' : '<p class="tiny muted" style="margin:11px 0 0">'
         + 'Changes the other coaches make will appear here too once sharing is set up.</p>')
     + '</div>');
@@ -4712,6 +4744,14 @@ function cLineup(host, repaint){
     repaint();
   });
 
+  cRoster(host, repaint);
+}
+
+/* The roster work: who is learning what, numbers, colours, minutes played,
+   and the rules. Shared by the old Lineup tab and the new field editor —
+   real work, but not what a coach needs mid-series, so it lives underneath
+   the picture rather than competing with it. */
+function cRoster(host, repaint){
   host.insertAdjacentHTML('beforeend',
     '<div class="card"><p class="lbl">Roster</p>'
     + '<p class="tiny muted" style="margin:6px 0 12px"><b>Learns</b> is the job a boy studies on '
