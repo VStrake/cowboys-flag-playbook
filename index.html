@@ -2868,6 +2868,31 @@ function netCfgOk(c){
             && typeof c.key === 'string' && c.key.trim().length >= 40
             && typeof c.team === 'string' && c.team.trim().length >= 8);
 }
+
+/* Is this a privileged key that bypasses row-level security? Supabase has TWO
+   generations of key, and a naive substring check on "service_role" catches
+   NEITHER of them for real:
+     - new format: sb_secret_... — the giveaway is a literal, un-encoded prefix.
+     - legacy format: a JWT (three dot-separated base64url parts) whose PAYLOAD
+       decodes to {"role":"service_role"}. The word never appears as plaintext
+       in the key string itself, because base64 does not preserve substrings —
+       so checking for it directly always passes, silently. That was the actual
+       bug here until this was written against a real legacy key. */
+function decodeJwtPayload(key){
+  const parts = String(key || '').split('.');
+  if(parts.length !== 3) return null;
+  try{
+    let b64 = parts[1].replace(/-/g,'+').replace(/_/g,'/');
+    b64 += '==='.slice((b64.length + 3) % 4);
+    return JSON.parse(atob(b64));
+  }catch(e){ return null; }
+}
+function keyIsPrivileged(key){
+  const k = String(key || '').trim();
+  if(/^sb_secret_/.test(k)) return true;
+  const payload = decodeJwtPayload(k);
+  return !!(payload && payload.role === 'service_role');
+}
 function syncNetSave(cfg){
   const S = load();
   if(cfg == null){ S.net = null; save(); NET.reset(); return false; }
@@ -4501,10 +4526,11 @@ function cLineup(host, repaint){
     const url = host.querySelector('[data-neturl]').value.trim();
     const key = host.querySelector('[data-netkey]').value.trim();
     if(!/^https:\/\/[^\s]+$/.test(url)){ alert('That does not look like a project URL.'); return; }
-    if(key.length < 40){ alert('That key looks too short — copy the whole anon key.'); return; }
-    if(/service_role/.test(key)){
-      alert('That is the service key. It bypasses all security and must not go in the app. '
-        + 'Use the anon public key.'); return;
+    if(key.length < 40){ alert('That key looks too short — copy the whole key.'); return; }
+    if(keyIsPrivileged(key)){
+      alert('That is the secret / service_role key. It bypasses every security rule and must '
+        + 'never go in an app that ships to a phone. Use the PUBLISHABLE key '
+        + '(sb_publishable_...) or, on an older project, the anon public key.'); return;
     }
     /* the team code doubles as the shared secret: it is what separates this
        team's rows from anyone else's, so it is generated long rather than typed */
@@ -5012,7 +5038,7 @@ function boot(){
       setFieldView:setFieldView, fieldView:fieldView, stopAllViews:stopAllViews,
       frameCaption:frameCaption, staticFrame:staticFrame,
       syncCode:syncCode, syncParse:syncParse, syncApply:syncApply, syncPayload:syncPayload,
-      NET:NET, syncPump:syncPump, syncNetSave:syncNetSave, journal:journal,
+      NET:NET, syncPump:syncPump, syncNetSave:syncNetSave, journal:journal, keyIsPrivileged:keyIsPrivileged,
       journalMerge:journalMerge, editSentence:editSentence, setCoachName:setCoachName,
       coachName:coachName, setBaseSlot:setBaseSlot, setDSlot:setDSlot,
       syncFromHash:syncFromHash, pendingSync:pendingSync, syncSummary:syncSummary };
