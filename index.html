@@ -1020,9 +1020,24 @@ h3.dsp{font-size:22px}
 .gd-dirrow .seg.ck-dir{flex:1}
 .gd-dirrow [data-gdnames]{flex:0 0 auto;min-width:112px;font-size:14px}
 .gd-field{position:relative;flex:1 1 0;min-height:0;display:flex}
+/* touch-action:none is LOAD-BEARING here, exactly as it is on the editor canvas
+   (.fsvg) and the lineup drag rows (.arow). The global rule gives every .stage
+   `manipulation`, which still lets a mobile browser decide two frames into a
+   drag that the gesture was really a scroll — it takes it, fires pointercancel,
+   and the boy stops dead half way across the formation. Taps are unaffected:
+   this costs nothing and buys the whole gesture. */
 .gd-field .stage{width:100%;flex:1 1 0;min-height:0;border-radius:12px;
-  height:clamp(240px,54dvh,560px);aspect-ratio:auto;max-height:none}
+  height:clamp(240px,54dvh,560px);aspect-ratio:auto;max-height:none;touch-action:none}
 @media (max-width:699px){
+  /* `flex:0 0 auto`, exactly as .ck-field does on the Practice screen above —
+     this is the same bug already solved once. On a phone .gdgame is an
+     auto-height column, so a `flex:1 1 0` child with min-height:0 resolves to
+     ZERO and the stage's clamped height overflowed it: the field painted 170px
+     down over SHOW THE KIDS, which scrollHeight cannot see because an overflow
+     that covers a button does not lengthen the page. It also dropped .gd-err —
+     absolute against this box — above the field instead of on the grass. The
+     stage keeps its own clamp; the container just has to stop collapsing. */
+  .gd-field{flex:0 0 auto}
   /* 54dvh was sized before .gd-top existed and blew 375x812 by 6px once it
      landed above; 22dvh matches the same trim given .ck-field's field pane
      on the Practice screen right next to it. */
@@ -1031,7 +1046,19 @@ h3.dsp{font-size:22px}
 /* the boy being dragged has to feel grabbed, not just moved — a hair of scale
    and a lift off the grass is the whole difference */
 .gd-field .fld-plr.gd-lift{filter:drop-shadow(0 10px 14px rgba(0,0,0,.5))}
-.gd-err{margin:0;text-align:center;color:#FF8A80;font-weight:700}
+/* The refusal is painted ON the grass, not stacked under it. In normal flow it
+   was a two-line <p> that appeared for 2.6s and grew the column by ~40px — and
+   the Game column at 375x812 measures exactly the viewport, so SHOW THE KIDS
+   went below the fold for as long as the message was up. A coach told he cannot
+   put a boy there and then made to scroll to reach the only button on the
+   screen is rule 14 broken by the error handler itself. Absolute against
+   .gd-field (already position:relative), with its own scrim because it sits on
+   kelly green, and pointer-events:none so it can never swallow the end of a
+   drag that finished low on the field. */
+.gd-err{position:absolute;left:10px;right:10px;bottom:10px;z-index:3;margin:0;
+  text-align:center;color:#FF8A80;font-weight:700;line-height:1.3;
+  background:rgba(8,12,16,.88);border:1px solid rgba(255,138,128,.34);
+  padding:7px 10px;border-radius:10px;pointer-events:none}
 /* .ck-show grows to fill its own rail in the cockpit (siblings also flex:1)
    — here in a single column with the field, that greed steals the field's
    space instead (measured: field 116px, button 155px). Pin it to its own
@@ -2151,10 +2178,19 @@ function playerNodeTop(pid, p, slot){
     +   '<g class="numwrap"><text y="5.5" text-anchor="middle"'
     +     ' font-family="Big Shoulders Display,Arial" font-size="16" font-weight="800"'
     +     ' fill="'+ink+'">'+esc(initials)+'</text></g>'
-    +   '<text y="33" text-anchor="middle" font-family="Big Shoulders Display,Arial"'
-    +     ' font-size="15" font-weight="800" fill="#FFFFFF" letter-spacing=".03em"'
-    +     ' paint-order="stroke" stroke="rgba(6,16,10,.85)" stroke-width="3.4">'
-    +     esc((p.first||'').toUpperCase())+'</text>'
+    /* The under-name honours the same flag as both cam figures. It was missed
+       here at first and nobody could tell, because the Game screen — the one
+       place the flag is ever off — was accidentally rendering the camera at the
+       time; the day the birdseye came back, "NAMES: OFF" showed eight names.
+       The initial in the O stays regardless: colour + one letter is exactly the
+       identification Vince said worked at speed, and a bare circle is a marker
+       with no owner. */
+    + (SHOW_JERSEY_NAME
+        ? '<text y="33" text-anchor="middle" font-family="Big Shoulders Display,Arial"'
+        +   ' font-size="15" font-weight="800" fill="#FFFFFF" letter-spacing=".03em"'
+        +   ' paint-order="stroke" stroke="rgba(6,16,10,.85)" stroke-width="3.4">'
+        +   esc((p.first||'').toUpperCase())+'</text>'
+        : '')
     + '</g></g>';
   return g;
 }
@@ -2788,8 +2824,22 @@ class PlayView {
        setFieldView() fall back to the broadcast camera on its own. That also
        means a stored 'pov' can never strand a running view: it degrades here,
        once, for every screen that mounts one. */
+    /* `opts.angle` PINS the angle for one view, and it is a hook in the spirit
+       of rule 16: the caller may bend which world the picture is drawn from,
+       and project() learns nothing. GAME asks for 'top' because its field IS
+       the diagram — the finger drag is the birdseye's one-line inverse, so the
+       picture has to be the birdseye or the boy lands nowhere near the
+       fingertip. It rides in through opts rather than writing settings.angle,
+       because that setting is the coach's own choice for Practice and a screen
+       that stomps it hands him back a different app than the one he left.
+       Every other caller passes nothing and re-reads the stored angle exactly
+       as before — and the read has to happen HERE, before fieldBackdrop() below
+       paints the grass, because the scenery is drawn once per mount. Setting
+       the angle AFTER mount only moved the men: cam grass, birdseye maths.
+       (The two statements below stay adjacent; a build assert says so.) */
+    this._angle = this.opts.angle || load().settings.angle || 'cam';
     setPovCam(null);
-    setFieldView(load().settings.angle || 'cam');
+    setFieldView(this._angle);
     /* Set on every mount, unconditionally — a mount that does not ask to hide
        names gets them, so the flag can never survive from a prior Game-screen
        mount into a screen that never touches it. */
@@ -2862,6 +2912,7 @@ class PlayView {
 
 
     this._fitWide();
+    this._fitTop();
 
     this.cam = null;
     this.applyFocus();
@@ -2898,6 +2949,44 @@ class PlayView {
     this._wideCX = (x0 + x1) / 2;
   }
 
+  /* Rule 12's lesson, applied to the OTHER axis, for the birdseye.
+     The default top window is `clampCam(500, 250, tw, tw/a)` — a fixed centre
+     and a height that comes from the PANE's aspect and nothing else. Give it a
+     pane much wider than it is tall (the Board's GAME field is 640x195 on an
+     iPad) and the vertical slice closes around midfield: the backfield falls
+     clean out of the picture, taking the QB and the RB with it — on GAME, the
+     RB is the boy the entire drag feature exists to move.
+
+     So measure the men, exactly as _fitWide() measures them across — and the
+     EIGHT only, deliberately. Fitting the defensive marks too was tried and is
+     wrong here: D_LOOK's safety sits ~420 projected units upfield of the
+     backfield, and a window stretched to hold him shrinks all eight to
+     thumbnails on a 195px pane. What a coach is arranging on this screen is his
+     own formation; the defence in shot is context.
+
+     The margins are asymmetric for the same reason, and MUP is not a taste
+     call: the defensive front lines up 68 world units upfield of the line
+     (D_LOOK y=272 against LOS 340), which is 78 projected at TOP.k, so 96
+     carries the front seven into frame with slack while leaving the safety out.
+     Reads through fx() for the same reason _fitWide() does — a mirrored
+     formation sits somewhere else. */
+  _fitTop(){
+    const V = this.V, fxm = this.fx();
+    const MX = 52, MUP = 96, MDN = 44;
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    slotsOf(V).forEach(k => {
+      const sl = V.slots[k];
+      [sl.start, sl.setSpot].forEach(pt => {
+        if(!pt) return;
+        const p = projectVia(fxm, pt.x, pt.y);
+        x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+        y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+      });
+    });
+    this._topBox = (x1 > x0 && y1 > y0)
+      ? { x0:x0-MX, x1:x1+MX, y0:y0-MUP, y1:y1+MDN } : null;
+  }
+
   paintDefenders(){
     const fx = this.fx();
     this.gDef.innerHTML = '';
@@ -2908,6 +2997,7 @@ class PlayView {
     this.mirror = !!on;
     this.paintDefenders();
     this._fitWide();
+    this._fitTop();
     if(this.focus) this.applyFocus();
     this.paintRings();
     this.seek(this.t, true);
@@ -3039,6 +3129,16 @@ class PlayView {
     if(this.mode === 'wide' || fieldView() === 'top'){
       const w = this._wideW || FIELD.WIDE_W;
       if(fieldView() === 'top'){
+        /* opts.topFit frames the men instead of a fixed window — see _fitTop().
+           Opt-in, so every birdseye that is framed correctly today keeps its
+           exact framing. The window has to keep the PANE's aspect or `slice`
+           crops back the axis we just fitted, so the larger of the two demands
+           wins and the other gets slack. */
+        if(this.opts.topFit && this._topBox){
+          const B = this._topBox;   /* margins are already in the box */
+          const w = Math.max(B.x1 - B.x0, (B.y1 - B.y0) * a) * (this.opts.zoomOut || 1);
+          return clampCam((B.x0+B.x1)/2, (B.y0+B.y1)/2, w, w/a);
+        }
         const tw = Math.max(760, Math.min(900, (this._wideW || 800) + 90))
                  * (this.opts.zoomOut || 1);
         return clampCam(500, 250, tw, tw/a);
@@ -3062,6 +3162,19 @@ class PlayView {
   }
 
   seek(t, jump){
+    /* EVERY view re-asserts the angle it was mounted at, before it draws.
+       `project()` reads one global VIEW, so two live fields at different angles
+       fight over it: `presOpen()` mounts the broadcast camera OVER the Board's
+       birdseye, and when the overlay closed the Board repainted its eight at
+       camera positions on top of a birdseye backdrop — measured, the RB drawn
+       3px below the bottom edge of his own pane, and it stayed that way until
+       something happened to re-seek.
+       Re-asserting per view rather than per screen is what makes the pin
+       actually hold: whichever field draws next puts the global back to its
+       own angle first, so both pictures are right whatever order they tick in.
+       Costs one string compare a frame. `_angle` is set at mount, so the angle
+       toggle still works exactly as before — switching remounts. */
+    if(this._angle && fieldView() !== this._angle) setFieldView(this._angle);
     const T = this.V.t.total;
     this.t = Math.max(0, Math.min(T, t));
     const now = this.t;
@@ -5413,6 +5526,39 @@ function gdDraft(play){
     if(base.paths[k]) paths[k] = { d:cShift(base.paths[k].d, ns.x - os.x, ns.y - os.y) };
   });
   return { name:play.name, kid:'gd', carrier:base.carrier, starts:starts, paths:paths };
+}
+
+/* ---- where a dropped boy is allowed to stand at all ----
+   gdValidateDrop() below answers "is this formation legal", which is a question
+   about the whole eight. This answers the smaller one nobody asks out loud but
+   everybody assumes: is that point on the field, and is it on his own side of
+   the line? The editor already solved both — ui-editor.js's snapY / clampX /
+   clampY — and this is deliberately the same arithmetic in the same
+   coordinates, with exactly one difference stated below.
+
+   - SNAP. Within C_LOS_GRAB of the line he is ON the line, exactly. The
+     three-on-the-line count is taken against y === C_LOS, so "nearly on it" has
+     to become "on it" or a formation that looks legal to the coach is refused.
+     Same constant the editor grabs with, same reason.
+   - ONSIDE, and here it is STRICTER than the editor on purpose. The editor lets
+     a man be dragged past the line because its canvas has to hold defensive
+     territory to draw ROUTES into. A Game drag moves a START and nothing else,
+     and a start past your own line of scrimmage is a flag on Saturday — so the
+     backfield is the only direction the clamp opens in.
+   - IN BOUNDS. The field spans 196..864 (see MIRX in field.js, axis 530). The
+     x bounds MUST stay symmetric about 530 — 210 + 850 === 1060, twice the
+     axis — because a start is clamped in CANONICAL space and only mirrored
+     afterwards for display. Bounds that were not mirror-symmetric would let a
+     boy stand legally at one sideline and be shoved off the other by nothing
+     but which way the play happened to be called. Move one, move both. */
+const GD_X0 = 210, GD_X1 = 850;  /* 210 + 850 === 1060: symmetric about MIRX's axis */
+const GD_Y1 = 612;               /* the editor's own back edge (ED_NARROW.y1 - 14),
+                                    written as a number because gameday.js loads
+                                    before ui-editor.js and this file stays DOM-free */
+function gdSnap(x, y){
+  const sy = Math.abs(y - C_LOS) < C_LOS_GRAB ? C_LOS : Math.round(y);
+  return { x: Math.max(GD_X0, Math.min(GD_X1, Math.round(x))),
+           y: Math.max(C_LOS, Math.min(GD_Y1, sy)) };
 }
 
 /* SBMSA VI.A.2 again — the same three-on-the-line rule customValidate() checks
@@ -8710,6 +8856,12 @@ function cBoardGame(host, repaint){
           : (callLocked(cur) ? 'Right' : callBaseDir(cur));
   const mirrorNow = () => callMirror(cur, dir);
   let view = null, running = false, drag = null, dropMsg = '';
+  /* Set when a real drag ends, consumed by the stage's click handler. It lives
+     out here in the cBoardGame closure rather than on the stage element because
+     a committed drag calls build(), which throws the stage away and makes a new
+     one between pointerup and click — a flag parked on the element would go in
+     the bin with it, and the coach's drag would start the play. */
+  let suppressClick = false;
 
   function remember(){
     const S2 = load();
@@ -8727,7 +8879,6 @@ function cBoardGame(host, repaint){
     +   '</div>'
     +   '<div class="ck-call" id="gdcall"></div>'
     +   '<div class="gd-field" id="gdfield"></div>'
-    +   '<p class="tiny gd-err" id="gderr" hidden></p>'
     +   '<button class="ck-btn ck-show gd-show" data-gdshow>Show the kids</button>'
     + '</div>');
 
@@ -8742,7 +8893,7 @@ function cBoardGame(host, repaint){
     $('#gddir',host).innerHTML = callLocked(cur)
       ? '<div class="ck-lock">MID<br><i>locked</i></div>'
       : '<div class="seg ck-dir">' + callDirs(cur).map(d =>
-          '<button data-gddir="'+d+'"'+(d===dir?' class="on"':'')+'">'+esc2(d.charAt(0))+'</button>'
+          '<button data-gddir="'+d+'"'+(d===dir?' class="on"':'')+'>'+esc2(d.charAt(0))+'</button>'
         ).join('') + '</div>';
     const on = !!S.settings.gameNames;
     $('[data-gdnames]',host).textContent = on ? 'Names: on' : 'Names: off';
@@ -8775,24 +8926,62 @@ function cBoardGame(host, repaint){
     const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
     return unprojectGround(loc.x, loc.y);
   }
+  /* looked up fresh every time: the <p> is rebuilt inside #gdfield by build(),
+     because that is the only way it can be a CHILD of the field and still
+     survive the innerHTML='' in there. */
   function showErr(msg){
     dropMsg = msg;
-    const p = $('#gderr',host);
+    const p = $('#gderr',host); if(!p) return;
     if(msg){ p.hidden = false; p.textContent = msg; }
     else { p.hidden = true; p.textContent = ''; }
   }
+
+  /* How far from a boy a fingertip may land and still mean HIM. The birdseye
+     marker is about 22 world units across; a finger in October sunlight is
+     bigger than that and lands where the coach was looking, not where the
+     hit-test is. A direct hit on the marker always wins — this is only asked
+     when the finger came down on bare grass. */
+  const GD_GRAB_R = 34;
+  /* Below this the boy did not move: it was a tap that happened to start on
+     him, not a drag (see onUp). */
+  const GD_TAP = 3;
+  function slotNear(cx, cy){
+    let best = null, bd = GD_GRAB_R;
+    Object.keys(view.V.slots).forEach(k => {
+      const s = view.V.slots[k]; if(!s || !s.start) return;
+      const d = Math.hypot(s.start.x - cx, s.start.y - cy);
+      if(d < bd){ bd = d; best = k; }
+    });
+    return best;
+  }
+
   function onDown(ev){
+    /* Any fresh gesture clears a stale suppression. The click we mean to eat is
+       synthesised from THIS pointerdown's own pair, so it is always set after
+       this line runs; if a previous drag's click never arrived (the stage was
+       replaced under it) the flag dies here instead of eating the next tap. */
+    suppressClick = false;
     if(running) return;
+    const svg = fieldSvg(); if(!svg) return;
+    /* Self-healing, and it costs one comparison. opts.angle pins the angle for
+       THIS view at mount, but the global VIEW is shared: presOpen() (SHOW THE
+       KIDS) mounts its own PlayView, which re-reads settings.angle and leaves
+       the global wherever the coach's Practice angle points. unprojectGround()
+       reads that same global, so the first finger-down after the overlay closes
+       would run broadcast-camera maths against a birdseye picture and put the
+       boy nowhere near the fingertip. Fires only when something stomped it. */
+    if(fieldView() !== 'top'){ setFieldView('top'); view.seek(0, true); }
     const node = ev.target.closest && ev.target.closest('.fld-plr[data-slot]');
-    if(!node || !fieldSvg() || !fieldSvg().contains(node)) return;
-    const slot = node.dataset.slot;
+    const w0 = ptWorld(ev); if(!w0) return;
+    const c0 = toCanonical(w0.x, w0.y);
+    const slot = (node && svg.contains(node)) ? node.dataset.slot : slotNear(c0.x, c0.y);
+    if(!slot) return;
     const startCanon = view.V.slots[slot] && view.V.slots[slot].start;
     if(!startCanon) return;
-    const w0 = ptWorld(ev); if(!w0) return;
     const dispStart = toDisplay(startCanon.x, startCanon.y);
     drag = { slot:slot, offX: dispStart.x - w0.x, offY: dispStart.y - w0.y,
               from: { x:startCanon.x, y:startCanon.y }, id: ev.pointerId };
-    try{ fieldSvg().setPointerCapture(ev.pointerId); }catch(e){}
+    try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
     showErr('');
   }
   function onMove(ev){
@@ -8800,49 +8989,113 @@ function cBoardGame(host, repaint){
     const w = ptWorld(ev); if(!w) return;
     ev.preventDefault();
     const disp = { x: w.x + drag.offX, y: w.y + drag.offY };
-    const canon = toCanonical(disp.x, disp.y);
+    /* snap and clamp in CANONICAL space — the space gdSnap's bounds are stated
+       in and the only space the LOS means anything in. view.V.slots[].start is
+       canonical too, so there is nothing to convert back: the marker clicks
+       onto the line under the coach's finger while he is still holding the boy,
+       rather than jumping there when he lets go. */
+    const cn = toCanonical(disp.x, disp.y);
+    const canon = gdSnap(cn.x, cn.y);
     view.V.slots[drag.slot].start = { x: canon.x, y: canon.y };
     view.seek(0, true);
   }
   function onUp(ev){
     if(!drag || (ev && ev.pointerId !== drag.id)) return;
     const d = drag; drag = null;
-    const st = view.V.slots[d.slot].start;
+    const raw = view.V.slots[d.slot].start;
+    const st = gdSnap(raw.x, raw.y);
+    /* A finger that came down on a boy and lifted without taking him anywhere
+       is a TAP. Committing it anyway wrote a start identical to the book's into
+       GD_STARTS, which lit the ↺ "back to the book's spot" button over a
+       formation that had never left the book. Put him back on his exact
+       canonical spot — gdSnap rounds, and the book's numbers are what the
+       filmstrip and the printed page are drawn from — and commit nothing.
+       Deliberately does NOT set suppressClick either: a tap is still a tap and
+       must fall through to the normal handler. (Taps that land on the marker
+       itself are already excluded from tap-to-run by the click handler's
+       .fld-plr guard; this is the case where the finger caught grass beside
+       him and slotNear() picked him up.) */
+    if(Math.hypot(st.x - d.from.x, st.y - d.from.y) <= GD_TAP){
+      view.V.slots[d.slot].start = { x:d.from.x, y:d.from.y };
+      view.seek(0, true);
+      return;
+    }
+    /* A real drag ended, so the click the browser is about to synthesise from
+       this pointerdown/up pair is not somebody tapping the grass to run the
+       play — it is the tail of the gesture that just moved a boy. */
+    suppressClick = true;
+    view.V.slots[d.slot].start = { x:st.x, y:st.y };
     const v = gdValidateDrop(cur, d.slot, st.x, st.y);
     if(v.ok){
       gdMove(cur, d.slot, st.x, st.y);
       buzz(14);
       build();
     } else {
-      view.V.slots[d.slot].start = d.from;
+      view.V.slots[d.slot].start = { x:d.from.x, y:d.from.y };
       view.seek(0, true);
       showErr(v.error);
       setTimeout(()=>{ if(dropMsg === v.error) showErr(''); }, 2600);
     }
   }
+  /* pointercancel is the browser saying it has TAKEN the gesture — a scroll it
+     decided to claim, a system edge swipe, a second finger. It is not a drop,
+     and wiring it to onUp committed the boy to wherever he happened to be at
+     the instant the OS interrupted, which is the one position the coach
+     certainly did not choose. Put him back and write nothing.
+     `touch-action:none` on the stage makes this rare; it does not make it
+     impossible, which is why this reverts rather than trusting. */
+  function onCancel(ev){
+    if(!drag || (ev && ev.pointerId !== drag.id)) return;
+    const d = drag; drag = null;
+    view.V.slots[d.slot].start = { x:d.from.x, y:d.from.y };
+    view.seek(0, true);
+    showErr('');
+  }
 
   function build(){
     if(view){ view.destroy(); view = null; }
-    running = false;
+    running = false; dropMsg = '';
     chips(); dirRow(); callbar();
     const h = $('#gdfield',host); h.innerHTML = '';
     const st = el('<div class="stage" style="border-radius:12px;overflow:hidden;position:relative"></div>');
     h.appendChild(st);
+    /* The rejection message is a CHILD of the field, painted over the grass —
+       see .gd-err in styles.css. As a normal-flow <p> under the field it cost
+       two lines of layout height the moment it appeared, and the Game column at
+       375x812 measures exactly 812: SHOW THE KIDS dropped below the fold for
+       the 2.6 seconds the message was up, which is rule 14 with a stopwatch on
+       it. Built here rather than in the template because the innerHTML='' two
+       lines up would eat it; showErr() looks it up fresh for the same reason. */
+    h.insertAdjacentHTML('beforeend','<p class="tiny gd-err" id="gderr" hidden></p>');
     const gp = gdPlayFor(cur);
-    view = new PlayView(st, { rich:true, hideNames: !S.settings.gameNames });
+    /* Game's field is always the diagram: pinned at MOUNT through opts.angle,
+       because mount() paints the scenery once and setting the angle after it
+       only moved the men — cam grass with birdseye maths on top of it.
+       setMirror() below ends in its own seek, so nothing is left to repaint. */
+    view = new PlayView(st, { rich:true, hideNames: !S.settings.gameNames,
+                              angle:'top', topFit:true });
     view.mount(gp, gp.variantList[0], lineupFor(cur.n), null, 'wide');
     view.setMirror(mirrorNow());
-    /* Game's field is always the diagram, whatever angle Practice or a prior
-       screen left the shared VIEW in — set AFTER mount(), which re-reads the
-       stored angle, and never touched again until the next build(). */
-    setFieldView('top');
-    view.seek(0, true);
     view.onEnd = () => { running = false; };
     st.addEventListener('pointerdown', onDown);
     st.addEventListener('pointermove', onMove);
     st.addEventListener('pointerup', onUp);
-    st.addEventListener('pointercancel', onUp);
+    /* The stage has NO size until the screen has been laid out once, and the
+       birdseye camera is measured from the pane (`paneAspect()`), which falls
+       back to 375x460 when it is handed a zero box. So the very first paint of
+       this screen frames the field against an aspect it does not have and
+       slices the backfield off — no QB, no RB, on the screen whose whole point
+       is dragging the RB. Every later build() is fine because the box is real
+       by then, which is exactly what makes it easy to miss. Re-seek once on the
+       next tick, when the layout has happened.
+       A timer, not rAF: rAF suspends when the screen dims (bug 12) and never
+       fires at all in the automation pane. */
+    setTimeout(()=>{
+      if(view && view.svg && view.svg.isConnected && !running) view.seek(0, true);
+    }, 0);
+    st.addEventListener('pointercancel', onCancel);
     st.addEventListener('click', (e)=>{
+      if(suppressClick){ suppressClick = false; return; }
       if(drag || e.target.closest('.fld-plr[data-slot]')) return;
       if(running){ view.stop(); view.seek(0, true); setFieldView('top'); running = false; }
       else { running = true; view.start(); }
