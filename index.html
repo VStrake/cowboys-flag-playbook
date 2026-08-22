@@ -1015,17 +1015,29 @@ h3.dsp{font-size:22px}
   -webkit-overflow-scrolling:touch;scrollbar-width:none}
 .gd-chips::-webkit-scrollbar{display:none}
 .gd-chips .ck-chip{flex:0 0 auto;min-width:112px;padding:6px 10px}
-.gd-dirrow{display:flex;align-items:stretch;gap:8px}
-.gd-dirrow #gddir{flex:1;display:flex}
-.gd-dirrow .seg.ck-dir{flex:1}
-.gd-dirrow [data-gdnames]{flex:0 0 auto;min-width:112px;font-size:14px}
+/* The three words of the call as three toggles, in speaking order: WR, RB,
+   play direction. Big dumb buttons on purpose ("easy taps or triggers",
+   24 Aug), because the huddle is not a place to aim a finger.
+   LEFT and RIGHT are two different colours everywhere — a selected L is
+   WHITE, a selected R is the brand SILVER, and the phrase's direction words
+   wear the same two — so the shape of the call reads across the rows at one
+   glance ("change the colors for when its left or right"). Both are rule 8b's
+   own chrome colours; no boy's colour is competed with. */
+.gd-tri{display:flex;align-items:stretch;gap:8px}
+.gd-word{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
+.gd-cap{font-size:10.5px;font-weight:700;letter-spacing:.12em;text-align:center;
+  color:var(--ink-3);text-transform:uppercase}
+.gd-word .seg button{min-height:var(--tap);font-size:16px}
+.gd-word .ck-lock{flex:1;display:grid;place-items:center;min-height:var(--tap)}
+.gd-seg button.sideL.on{background:#FFFFFF;color:var(--navy)}
+.gd-seg button.sideR.on{background:var(--silver);color:var(--navy)}
+#gdcall{justify-content:flex-start}
+#gdcall b.wL{color:#FFFFFF}
+#gdcall b.wR{color:var(--silver)}
 .gd-field{position:relative;flex:1 1 0;min-height:0;display:flex}
-/* touch-action:none is LOAD-BEARING here, exactly as it is on the editor canvas
-   (.fsvg) and the lineup drag rows (.arow). The global rule gives every .stage
-   `manipulation`, which still lets a mobile browser decide two frames into a
-   drag that the gesture was really a scroll — it takes it, fires pointercancel,
-   and the boy stops dead half way across the formation. Taps are unaffected:
-   this costs nothing and buys the whole gesture. */
+/* touch-action:none stays even though the drag is gone — the field is a
+   tap-to-run surface and letting a touch on it start a page scroll helps
+   nobody. Same rule the editor canvas (.fsvg) lives by. */
 .gd-field .stage{width:100%;flex:1 1 0;min-height:0;border-radius:12px;
   height:clamp(240px,54dvh,560px);aspect-ratio:auto;max-height:none;touch-action:none}
 @media (max-width:699px){
@@ -1034,46 +1046,50 @@ h3.dsp{font-size:22px}
      auto-height column, so a `flex:1 1 0` child with min-height:0 resolves to
      ZERO and the stage's clamped height overflowed it: the field painted 170px
      down over SHOW THE KIDS, which scrollHeight cannot see because an overflow
-     that covers a button does not lengthen the page. It also dropped .gd-err —
-     absolute against this box — above the field instead of on the grass. The
-     stage keeps its own clamp; the container just has to stop collapsing. */
+     that covers a button does not lengthen the page. The stage keeps its own
+     clamp; the container just has to stop collapsing. */
   .gd-field{flex:0 0 auto}
-  /* 54dvh was sized before .gd-top existed and blew 375x812 by 6px once it
-     landed above; 22dvh matches the same trim given .ck-field's field pane
-     on the Practice screen right next to it. */
-  .gd-field .stage{height:clamp(150px,22dvh,330px)}
+  /* 19dvh, trimmed from 22 when the toggle row grew a caption line and the
+     names pill moved into the call row — the toggles are what a coach is here
+     to hit, and the field is one flick away from full size in PRACTICE. */
+  .gd-field .stage{height:clamp(140px,19dvh,330px)}
 }
-/* the boy being dragged has to feel grabbed, not just moved — a hair of scale
-   and a lift off the grass is the whole difference */
-.gd-field .fld-plr.gd-lift{filter:drop-shadow(0 10px 14px rgba(0,0,0,.5))}
-/* The refusal is painted ON the grass, not stacked under it. In normal flow it
-   was a two-line <p> that appeared for 2.6s and grew the column by ~40px — and
-   the Game column at 375x812 measures exactly the viewport, so SHOW THE KIDS
-   went below the fold for as long as the message was up. A coach told he cannot
-   put a boy there and then made to scroll to reach the only button on the
-   screen is rule 14 broken by the error handler itself. Absolute against
-   .gd-field (already position:relative), with its own scrim because it sits on
-   kelly green, and pointer-events:none so it can never swallow the end of a
-   drag that finished low on the field. */
-.gd-err{position:absolute;left:10px;right:10px;bottom:10px;z-index:3;margin:0;
-  text-align:center;color:#FF8A80;font-weight:700;line-height:1.3;
-  background:rgba(8,12,16,.88);border:1px solid rgba(255,138,128,.34);
-  padding:7px 10px;border-radius:10px;pointer-events:none}
 /* .ck-show grows to fill its own rail in the cockpit (siblings also flex:1)
    — here in a single column with the field, that greed steals the field's
    space instead (measured: field 116px, button 155px). Pin it to its own
    min-height and let .gd-field take everything left over. */
 .gd-show{width:100%;flex:0 0 auto}
 .gd-reset{margin-left:8px;font-size:20px;line-height:1;padding:0 14px;min-width:44px}
+/* the names toggle is a setting a coach touches once a season, not a live
+   control — a quiet pill at the end of the call line, out of the huddle path */
+.gd-names{margin-left:8px;font-size:12.5px;padding:0 12px;min-height:44px}
+/* the rail is a grouping device only until the iPad layout below needs it */
+.gd-rail{display:contents}
 @media (min-width:700px){
-  /* Bounded like the cockpit itself (rule 14) — the field is whatever the
-     viewport has left, not a guessed dvh fraction. Same 305 as `.ckpt`: both
-     sit under the exact same header and `.gd-top` toggle, measured directly
-     rather than estimated from the chips/dirrow/call/show stack (that first
-     guess of 473 left the field a 27px sliver). */
-  .gdgame{max-width:640px;margin:0 auto;width:100%;display:flex;flex-direction:column;
+  /* iPad: the call lives in a LEFT COLUMN beside the field, rows in speaking
+     order — WR, RB, PLAY, then the phrase they spell. Vince circled the
+     centred version: "this needs to be easier to follow its confusing. Can
+     you line it on the left side". Chips stay a full-width top row (the main
+     play is still the first, biggest tap); SHOW THE KIDS stays under the
+     field it shows. Height bounded exactly as before (rule 14, same 305 as
+     .ckpt). */
+  .gdgame{max-width:920px;margin:0 auto;width:100%;display:grid;
+    grid-template-columns:238px minmax(0,1fr);
+    grid-template-rows:auto minmax(0,1fr) auto;
+    grid-template-areas:"chips chips" "rail field" "rail show";gap:12px;
     height:calc(100dvh - 305px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     min-height:400px}
+  .gd-chips{grid-area:chips}
+  .gd-rail{display:flex;flex-direction:column;gap:10px;grid-area:rail;min-height:0}
+  .gd-field{grid-area:field}
+  .gd-show{grid-area:show}
+  /* rows, not columns: caption sits LEFT of its seg so the three lines read
+     top-down like the call is spoken */
+  .gd-tri{flex-direction:column;gap:9px}
+  .gd-word{flex:0 0 auto;flex-direction:row;align-items:center;gap:10px}
+  .gd-cap{width:38px;text-align:left;flex:0 0 auto}
+  .gd-word .seg,.gd-word .ck-lock{flex:1}
+  #gdcall{flex-wrap:wrap;row-gap:6px}
   .gd-field .stage{height:auto}
 }
 
@@ -5466,29 +5482,58 @@ function customSyncApply(list){
 
 
 /* ---- gameday.js ---- */
-/* ===== moving a boy before the snap, live, on the Board =====
-   23 Aug 2026, from a real game: "the game is going quick... I would have
-   liked to be able to move with my finger the running back to put him either
-   side of the quarterback."
+/* ===== the little things, tapped in the huddle (24 Aug 2026) =====
+   Two rounds of real-game feedback shaped this file, and the second overruled
+   half of the first. 23 Aug: "I would have liked to be able to move with my
+   finger the running back" — so v1 was a finger drag. 24 Aug, after using it:
+   "i want the controls easier for a coach to tap buttons... make like easy
+   taps or triggers or ways we can call the main call but then move the player
+   over (running back on the right or left)." So the drag is gone and the SAME
+   engine now answers taps: WR side, RB side, direction — the three words of
+   the call a coach actually changes in a huddle.
 
    This is NOT a second editor. It is one narrow trick played on the one
    already proven: `customVariant()` turns {starts, paths, carrier} into a real
-   animatable variant, and `cShift()` moves a boy's line WITH him when he is
-   dragged (rule 19's own gesture, in the editor's own words: "his line comes
-   with him, or it would no longer start on him"). A live formation tweak is
-   the SAME operation — pick up a canonical play's own starts/paths, override
-   the dragged slot, run it back through the same mini-derive — so it is
-   "indistinguishable from the renderer's point of view" for exactly the same
-   reason a drawn play is.
+   animatable variant, and `cShift()` moves a boy's line WITH him (rule 19's
+   own gesture: "his line comes with him, or it would no longer start on him").
+   A tapped side-flip is the SAME operation as the old drag — pick up the
+   play's own starts/paths, move the flipped boys, run it back through the
+   mini-derive — so it is "indistinguishable from the renderer's point of view"
+   for exactly the same reason a drawn play is.
 
-   Session-local, on purpose, and stated plainly: GD_STARTS lives in memory,
+   THREE AXES, and they are different numbers on purpose:
+   - The whole-play mirror (the direction toggle) is MIRX, axis 530 — the
+     field's centre. That path is rule 15's and none of this file touches it.
+   - The RECEIVERS flip about 530 too: plays.data.js placed the twins at 812
+     and 248 as exact mirrors about 530 precisely so trading sides is the same
+     picture. Flipping both at once IS the trade.
+   - The RB flips about 500 — the O-line's own centre — because that is the
+     axis plays.data.js built RB_WEAK (410) and RB_STRONG (590) on. Flip him
+     about 530 instead and he lands at 650, a spot no play in the book has ever
+     stood him on.
+
+   The flipped boy's LINE TRANSLATES with him (cShift), it is not mirrored.
+   Deliberate, and it is the same trade the editor's ✥ handle makes: a
+   translated line still runs the CALLED direction (flip Blast's RB to strong
+   and his track still presses right, just from the other guard), where a
+   mirrored line would reverse the ball against the call's own last word. The
+   cost is cosmetic — a stalk block keeps its original angle on the new side —
+   and the pixel-perfect mirrored art is still one tap away on the direction
+   toggle, which flips the whole world the honest way.
+
+   Session-local, on purpose, and stated plainly: GD_FLIPS lives in memory,
    never in localStorage, never in a coach-setup link, never anywhere near
-   plays.data.js or S.customPlays. A formation nudge made standing on the
-   sideline is true for this game and nobody else's, and it must not survive a
-   reload any more firmly than that — a coach who reloads mid-game gets the
-   book back, which is the safe direction to fail in. */
+   plays.data.js or S.customPlays. A side-flip called standing on the sideline
+   is true for this game and nobody else's — a coach who reloads mid-game gets
+   the book back, which is the safe direction to fail in. */
 
-const GD_STARTS = {};   /* { [play.n]: { [slot]: {x,y} } }, canonical space */
+const GD_FLIPS = {};   /* { [play.n]: { wr:bool, rb:bool } }, canonical space */
+
+/* Which axis a slot flips about. The receivers move as a PAIR — flipping the
+   WR alone would stack two boys on one sideline and leave the other empty,
+   which is a formation the book does not have and the defence would eat. */
+const GD_AXIS = { RB:500, WR:530, WL:530 };
+const GD_FLIP_SLOTS = { wr:['WR','WL'], rb:['RB'] };
 
 /* The play's own starts/paths, straight off its FIRST variant — true for a
    built-in (one canonical call) and for a drawn play (one variant, period).
@@ -5508,104 +5553,59 @@ function gdCanonical(play){
   return { starts:starts, paths:paths, carrier:V.carrierSlot };
 }
 
-/* canonical + whatever this game's drags have overridden, as one draft
-   customVariant() can eat. Every overridden slot's line is cShift()ed by the
-   SAME delta that moved him — his line comes with him, unchanged in shape. */
+/* canonical + whatever this game's taps have flipped, as one draft
+   customVariant() can eat. Every flipped slot's start reflects about its own
+   axis and his line is cShift()ed by the SAME delta — his line comes with him,
+   unchanged in shape (see the axis note in the header). */
 function gdDraft(play){
   const base = gdCanonical(play);
-  const ov = GD_STARTS[play.n] || {};
+  const fl = GD_FLIPS[play.n] || {};
   const starts = {}, paths = {};
   Object.keys(base.starts).forEach(k => {
     starts[k] = { x:base.starts[k].x, y:base.starts[k].y };
     if(base.paths[k]) paths[k] = { d:base.paths[k].d };
   });
-  Object.keys(ov).forEach(k => {
-    if(!base.starts[k]) return;
-    const ns = ov[k], os = base.starts[k];
-    starts[k] = { x:ns.x, y:ns.y };
-    if(base.paths[k]) paths[k] = { d:cShift(base.paths[k].d, ns.x - os.x, ns.y - os.y) };
+  Object.keys(GD_FLIP_SLOTS).forEach(key => {
+    if(!fl[key]) return;
+    GD_FLIP_SLOTS[key].forEach(k => {
+      const os = base.starts[k];
+      if(!os) return;
+      const nx = 2 * GD_AXIS[k] - os.x;
+      starts[k] = { x:nx, y:os.y };
+      if(base.paths[k]) paths[k] = { d:cShift(base.paths[k].d, nx - os.x, 0) };
+    });
   });
   return { name:play.name, kid:'gd', carrier:base.carrier, starts:starts, paths:paths };
 }
 
-/* ---- where a dropped boy is allowed to stand at all ----
-   gdValidateDrop() below answers "is this formation legal", which is a question
-   about the whole eight. This answers the smaller one nobody asks out loud but
-   everybody assumes: is that point on the field, and is it on his own side of
-   the line? The editor already solved both — ui-editor.js's snapY / clampX /
-   clampY — and this is deliberately the same arithmetic in the same
-   coordinates, with exactly one difference stated below.
+function gdFlips(play){
+  const fl = GD_FLIPS[play.n] || {};
+  return { wr:!!fl.wr, rb:!!fl.rb };
+}
+function gdToggleFlip(play, key){
+  if(!GD_FLIP_SLOTS[key]) return;
+  const fl = GD_FLIPS[play.n] = GD_FLIPS[play.n] || {};
+  fl[key] = !fl[key];
+  /* a flip flipped back is the book again — drop the record entirely so
+     gdHasOverride() and the ↺ button tell the truth */
+  if(!fl.wr && !fl.rb) delete GD_FLIPS[play.n];
+}
+function gdHasOverride(play){ return !!GD_FLIPS[play.n]; }
+function gdReset(play){ delete GD_FLIPS[play.n]; }
 
-   - SNAP. Within C_LOS_GRAB of the line he is ON the line, exactly. The
-     three-on-the-line count is taken against y === C_LOS, so "nearly on it" has
-     to become "on it" or a formation that looks legal to the coach is refused.
-     Same constant the editor grabs with, same reason.
-   - ONSIDE, and here it is STRICTER than the editor on purpose. The editor lets
-     a man be dragged past the line because its canvas has to hold defensive
-     territory to draw ROUTES into. A Game drag moves a START and nothing else,
-     and a start past your own line of scrimmage is a flag on Saturday — so the
-     backfield is the only direction the clamp opens in.
-   - IN BOUNDS. The field spans 196..864 (see MIRX in field.js, axis 530). The
-     x bounds MUST stay symmetric about 530 — 210 + 850 === 1060, twice the
-     axis — because a start is clamped in CANONICAL space and only mirrored
-     afterwards for display. Bounds that were not mirror-symmetric would let a
-     boy stand legally at one sideline and be shoved off the other by nothing
-     but which way the play happened to be called. Move one, move both. */
-const GD_X0 = 210, GD_X1 = 850;  /* 210 + 850 === 1060: symmetric about MIRX's axis */
-const GD_Y1 = 612;               /* the editor's own back edge (ED_NARROW.y1 - 14),
-                                    written as a number because gameday.js loads
-                                    before ui-editor.js and this file stays DOM-free */
-function gdSnap(x, y){
-  const sy = Math.abs(y - C_LOS) < C_LOS_GRAB ? C_LOS : Math.round(y);
-  return { x: Math.max(GD_X0, Math.min(GD_X1, Math.round(x))),
-           y: Math.max(C_LOS, Math.min(GD_Y1, sy)) };
-}
+/* A play object PlayView.mount() — and presOpen(), which is the point — can
+   eat, carrying the flipped formation under its own variant key. Everything
+   downstream (ball, routes, sprites, mirror, the filmstrip, SHOW THE KIDS'
+   one-boy captions) already reads `play.variants[variant]` and does not know
+   or care that this one exists only in memory.
 
-/* SBMSA VI.A.2 again — the same three-on-the-line rule customValidate() checks
-   for a drawn play, checked here against a HYPOTHETICAL drop before it commits
-   to anything. A move that would leave the offence a man short on the line is
-   refused, not undone after the fact. */
-function gdOnLine(starts){
-  return Object.keys(starts).filter(k => Math.abs(starts[k].y - C_LOS) < 1).length;
-}
-function gdValidateDrop(play, slot, x, y){
-  const base = gdCanonical(play);
-  if(!base.starts[slot]) return { ok:false, error:'That boy is not in this formation.' };
-  const ov = Object.assign({}, GD_STARTS[play.n] || {});
-  ov[slot] = { x:x, y:y };
-  const hypothetical = {};
-  Object.keys(base.starts).forEach(k => { hypothetical[k] = ov[k] || base.starts[k]; });
-  if(gdOnLine(hypothetical) < 3)
-    return { ok:false, error:'Flag football needs 3 boys on the line. Leave him there, or move somebody else up.' };
-  return { ok:true };
-}
-function gdMove(play, slot, x, y){
-  const v = gdValidateDrop(play, slot, x, y);
-  if(!v.ok) return v;
-  GD_STARTS[play.n] = GD_STARTS[play.n] || {};
-  GD_STARTS[play.n][slot] = { x:x, y:y };
-  return { ok:true };
-}
-function gdHasOverride(play){
-  const o = GD_STARTS[play.n];
-  return !!(o && Object.keys(o).length);
-}
-function gdReset(play){ delete GD_STARTS[play.n]; }
-
-/* A play object PlayView.mount() can eat, carrying the tweaked formation under
-   its own variant key — everything downstream (ball, routes, sprites, mirror,
-   the filmstrip) is already built to read `play.variants[variant]` and does
-   not know or care that this one exists only in memory.
-
-   ALWAYS runs through customVariant(), even with no override at all — never
-   hands back `play` itself. The Game screen's own PlayView mutates
-   `view.V.slots[k].start` directly while a boy is being dragged, for a cheap
-   live preview (see cBoardGame). If the un-overridden fast path returned
-   `play` unchanged, `view.V` would be a live ALIAS of the same variant object
-   every other screen reads — PLAYS_ALL, presOpen(), a boy's own player
-   screen — and a drag nobody had committed yet would already be visible
-   everywhere else in the app. customVariant() always builds a fresh object
-   graph, which is what makes mutating it safe. */
+   ALWAYS runs through customVariant(), even with no flip at all — never hands
+   back `play` itself. customVariant() builds a fresh object graph every call,
+   so nothing downstream can ever mutate its way into the canonical play data
+   that every other screen reads. (v1's drag previewed by mutating the live
+   variant and this guarantee is what made that safe; the taps rebuild instead,
+   but the guarantee stays because it is cheap and the next feature may lean on
+   it the way the last one did.) */
 function gdPlayFor(play){
   const V = customVariant(gdDraft(play));
   const variants = Object.assign({}, play.variants); variants.gd = V;
@@ -8838,30 +8838,44 @@ function cBoard(host, repaint){
   (screen === 'practice' ? cBoardPractice : cBoardGame)(host, repaint);
 }
 
-/* GAME: five play chips, a direction, the field, and one big button to show a
-   kid his job. That is the whole screen — everything else a coach might want
-   mid-series (subs, logging, defence, the angle, transport, +NEW, the week
-   sheet) is one tap away in PRACTICE, never deleted.
+/* GAME: five play chips, the three words of the call as three L/R toggles,
+   the field, and one big button to show a kid his job. That is the whole
+   screen — everything else a coach might want mid-series (subs, logging,
+   defence, the angle, transport, +NEW, the week sheet) is one tap away in
+   PRACTICE, never deleted.
 
-   The field here is the birdseye diagram, always — not the broadcast camera.
-   Two reasons, and only one of them is convenience: a coach reading a
-   formation fast reads the diagram faster than a camera angle, and dragging a
-   boy on it is exact and cheap (`unprojectGround`'s 'top' branch is a straight
-   line, no perspective divide) where the broadcast camera would need a ray
-   cast per pointer move for a gesture nobody asked to see in 3-D. */
+   24 Aug 2026, the second round of real-game feedback, and it overruled half
+   of the first: "i want the controls easier for a coach to tap buttons on the
+   main play and then be able to change the little things after extremely
+   easily very quickly and fast and then have it show the kids immediately. I
+   dont like that it now only shows the x and o view... make like easy taps or
+   triggers or ways we can call the main call but then move the player over
+   (running back on the right or left)." He then spelled the grammar out
+   himself: right = wide receiver on the right, strong = running back on the
+   right of the quarterback, right = the way the play goes. So the "little
+   things" ARE the call's own words, and the controls are the words: a WR side
+   toggle, an RB side toggle, a direction toggle. The finger drag this replaces
+   is gone (gameday.js remembers why), and with it the reason the field was
+   locked to the diagram — the field is the coach's own angle again, broadcast
+   camera by default.
+
+   The three toggles are not the same operation and it matters:
+   - DIRECTION is rule 15's whole-play mirror, untouched. It flips everything,
+     receivers and RB included, which is why tapping it alone keeps the
+     Strong/Weak word constant (both boys flipped, the relation did not).
+   - WR and RB are per-slot flips through gameday.js, session-local, shown by
+     the ↺. His own proof case: "Left, Strong, QB Dart, Left" — the book's
+     Dart is "Right, Weak, QB Dart, LEFT" (wr and run genuinely differ on that
+     play), so no amount of whole-play mirroring reaches it. Flipping only the
+     receivers does, and the phrase rewrites itself: WR now Left, RB now on the
+     WR's side, so Weak becomes Strong, run untouched. */
 function cBoardGame(host, repaint){
   const S = load();
   let cur = anyPlay(S.settings.boardPlay) || PLAYS_ALL[0];
   let dir = ['Left','Right'].indexOf(S.settings.callDir) > -1 ? S.settings.callDir
           : (callLocked(cur) ? 'Right' : callBaseDir(cur));
   const mirrorNow = () => callMirror(cur, dir);
-  let view = null, running = false, drag = null, dropMsg = '';
-  /* Set when a real drag ends, consumed by the stage's click handler. It lives
-     out here in the cBoardGame closure rather than on the stage element because
-     a committed drag calls build(), which throws the stage away and makes a new
-     one between pointerup and click — a flag parked on the element would go in
-     the bin with it, and the coach's drag would start the play. */
-  let suppressClick = false;
+  let view = null, running = false;
 
   function remember(){
     const S2 = load();
@@ -8870,14 +8884,17 @@ function cBoardGame(host, repaint){
     save();
   }
 
+  /* .gd-rail groups the word toggles and the phrase so the iPad layout can
+     put them in a LEFT COLUMN beside the field (Vince, on the centred version:
+     "line it on the left side"). On a phone the rail is display:contents and
+     everything stacks exactly as before. */
   host.insertAdjacentHTML('beforeend',
       '<div class="gdgame">'
     +   '<div class="gd-chips" id="gdchips"></div>'
-    +   '<div class="gd-dirrow">'
-    +     '<div id="gddir"></div>'
-    +     '<button class="ck-btn" data-gdnames></button>'
+    +   '<div class="gd-rail">'
+    +     '<div class="gd-tri" id="gdtri"></div>'
+    +     '<div class="ck-call" id="gdcall"></div>'
     +   '</div>'
-    +   '<div class="ck-call" id="gdcall"></div>'
     +   '<div class="gd-field" id="gdfield"></div>'
     +   '<button class="ck-btn ck-show gd-show" data-gdshow>Show the kids</button>'
     + '</div>');
@@ -8889,215 +8906,119 @@ function cBoardGame(host, repaint){
       + (p.custom ? '<span class="pen">&#9998;</span>' : '')
       + '<b>'+esc2(kidName(p))+'</b></button>').join('');
   }
-  function dirRow(){
-    $('#gddir',host).innerHTML = callLocked(cur)
-      ? '<div class="ck-lock">MID<br><i>locked</i></div>'
-      : '<div class="seg ck-dir">' + callDirs(cur).map(d =>
-          '<button data-gddir="'+d+'"'+(d===dir?' class="on"':'')+'>'+esc2(d.charAt(0))+'</button>'
-        ).join('') + '</div>';
+
+  /* Where a boy stands ON SCREEN — the side the coach is pointing at when he
+     says "right". Canonical start, flipped or not by gameday, then through the
+     mirror. The RB reads against the QB (his side of the QUARTERBACK is what
+     Strong/Weak means); the receivers read against midfield.
+     The mirror comes in as a PARAMETER so one render computes it exactly once
+     — the phrase is parts from callParts() and parts from here, and giving
+     each its own mirrorNow() read is an invitation for the two halves of one
+     sentence to disagree. */
+  function dispSides(m){
+    const d = gdDraft(cur);
+    const dx = x => m ? MIRX(x) : x;
+    return {
+      wr: dx(d.starts.WR.x) < 530 ? 'Left' : 'Right',
+      rb: dx(d.starts.RB.x) < dx(d.starts.QB.x) ? 'Left' : 'Right'
+    };
+  }
+
+  /* One row per word, in the order the call is spoken, LINED UP ON THE LEFT —
+     Vince circled the floating centred version and wrote "this needs to be
+     easier to follow its confusing. Can you line it on the left side and
+     change the colors for when its left or right?" So: caption on the left of
+     each seg, rows stacked in speaking order, and LEFT/RIGHT are two different
+     colours everywhere they appear — L selected is WHITE, R selected is the
+     brand SILVER — so the pattern of the call is readable across the rows at
+     one glance without reading a letter. Both are the sanctioned chrome
+     colours (rule 8b); no boy's colour is touched. QB Sneak's direction is the
+     one word that is not a choice, so its row shows the same MID lock the
+     cockpit shows. */
+  function triRow(sides){
+    const seg = (cap, key, side) =>
+        '<div class="gd-word"><span class="gd-cap">'+cap+'</span>'
+      + '<div class="seg gd-seg">'
+      + ['Left','Right'].map(sd =>
+          '<button data-gdword="'+key+'" data-gdside="'+sd+'" class="side'+sd.charAt(0)
+          + (sd===side?' on':'')+'">'+(sd==='Left'?'&#9664; L':'R &#9654;')+'</button>').join('')
+      + '</div></div>';
+    $('#gdtri',host).innerHTML =
+        seg('WR', 'wr', sides.wr)
+      + seg('RB', 'rb', sides.rb)
+      + '<div class="gd-word"><span class="gd-cap">PLAY</span>'
+      + (callLocked(cur)
+          ? '<div class="ck-lock">MID<br><i>locked</i></div>'
+          : '<div class="seg gd-seg">' + callDirs(cur).map(d =>
+              '<button data-gddir="'+d+'" class="side'+d.charAt(0)+(d===dir?' on':'')+'">'
+              + (d==='Left'?'&#9664; L':'R &#9654;')+'</button>'
+            ).join('') + '</div>')
+      + '</div>';
+  }
+
+  /* The phrase is DERIVED from what is actually on the field, not from the
+     stored call plus a flag — the coach reads this line out in the huddle, so
+     it may never disagree with the picture under it. Parts 0 and 1 recompute
+     from the boys' real sides; QB Sneak's "Any, Any" and a drawn play's
+     one-word call pass through untouched. The direction words carry the same
+     two colours as the buttons that set them — LEFT white, RIGHT silver — so
+     the phrase and the toggles read as one system. */
+  function callbar(sides){
+    let parts = callParts(cur, mirrorNow());
+    if(parts.length === 4 && cur.decode && cur.decode.wr !== 'Any'){
+      parts = [sides.wr, (sides.rb === sides.wr ? 'Strong' : 'Weak'), parts[2], parts[3]];
+    }
+    $('#gdcall',host).innerHTML = parts
+      .map(w=>{
+        const u = String(w).toUpperCase();
+        const cls = u === 'LEFT' ? ' class="wL"' : u === 'RIGHT' ? ' class="wR"' : '';
+        return '<b'+cls+'>'+esc2(u)+'</b>';
+      }).join('<i>·</i>')
+      + (gdHasOverride(cur)
+          ? '<button class="ck-x gd-reset" data-gdreset title="Back to the book&#39;s call">&#8635;</button>'
+          : '')
+      + '<button class="ck-x gd-names" data-gdnames></button>';
     const on = !!S.settings.gameNames;
     $('[data-gdnames]',host).textContent = on ? 'Names: on' : 'Names: off';
     $('[data-gdnames]',host).classList.toggle('on', on);
   }
-  function callbar(){
-    $('#gdcall',host).innerHTML = callParts(cur, mirrorNow())
-      .map(w=>'<b>'+esc2(String(w).toUpperCase())+'</b>').join('<i>·</i>')
-      + (gdHasOverride(cur)
-          ? '<button class="ck-x gd-reset" data-gdreset title="Back to the book&#39;s spot">&#8635;</button>'
-          : '');
-  }
-
-  /* the drag: pointerdown on a boy picks him up, pointermove drags him with a
-     grab OFFSET (rule: never snap his marker onto the fingertip, or he jumps
-     the instant he is touched), pointerup commits through gdMove() — which
-     re-derives his line so it still starts on him (rule 19) and refuses a
-     drop that would leave fewer than three boys on the line. A rejected drop
-     snaps him straight back; nothing is left half-moved. */
-  function fieldSvg(){ return view && view.svg; }
-  function toCanonical(dispX, dispY){
-    return { x: view.mirror ? MIRX(dispX) : dispX, y: dispY };
-  }
-  function toDisplay(cx, cy){
-    return { x: view.mirror ? MIRX(cx) : cx, y: cy };
-  }
-  function ptWorld(ev){
-    const svg = fieldSvg(); if(!svg) return null;
-    const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
-    const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
-    return unprojectGround(loc.x, loc.y);
-  }
-  /* looked up fresh every time: the <p> is rebuilt inside #gdfield by build(),
-     because that is the only way it can be a CHILD of the field and still
-     survive the innerHTML='' in there. */
-  function showErr(msg){
-    dropMsg = msg;
-    const p = $('#gderr',host); if(!p) return;
-    if(msg){ p.hidden = false; p.textContent = msg; }
-    else { p.hidden = true; p.textContent = ''; }
-  }
-
-  /* How far from a boy a fingertip may land and still mean HIM. The birdseye
-     marker is about 22 world units across; a finger in October sunlight is
-     bigger than that and lands where the coach was looking, not where the
-     hit-test is. A direct hit on the marker always wins — this is only asked
-     when the finger came down on bare grass. */
-  const GD_GRAB_R = 34;
-  /* Below this the boy did not move: it was a tap that happened to start on
-     him, not a drag (see onUp). */
-  const GD_TAP = 3;
-  function slotNear(cx, cy){
-    let best = null, bd = GD_GRAB_R;
-    Object.keys(view.V.slots).forEach(k => {
-      const s = view.V.slots[k]; if(!s || !s.start) return;
-      const d = Math.hypot(s.start.x - cx, s.start.y - cy);
-      if(d < bd){ bd = d; best = k; }
-    });
-    return best;
-  }
-
-  function onDown(ev){
-    /* Any fresh gesture clears a stale suppression. The click we mean to eat is
-       synthesised from THIS pointerdown's own pair, so it is always set after
-       this line runs; if a previous drag's click never arrived (the stage was
-       replaced under it) the flag dies here instead of eating the next tap. */
-    suppressClick = false;
-    if(running) return;
-    const svg = fieldSvg(); if(!svg) return;
-    /* Self-healing, and it costs one comparison. opts.angle pins the angle for
-       THIS view at mount, but the global VIEW is shared: presOpen() (SHOW THE
-       KIDS) mounts its own PlayView, which re-reads settings.angle and leaves
-       the global wherever the coach's Practice angle points. unprojectGround()
-       reads that same global, so the first finger-down after the overlay closes
-       would run broadcast-camera maths against a birdseye picture and put the
-       boy nowhere near the fingertip. Fires only when something stomped it. */
-    if(fieldView() !== 'top'){ setFieldView('top'); view.seek(0, true); }
-    const node = ev.target.closest && ev.target.closest('.fld-plr[data-slot]');
-    const w0 = ptWorld(ev); if(!w0) return;
-    const c0 = toCanonical(w0.x, w0.y);
-    const slot = (node && svg.contains(node)) ? node.dataset.slot : slotNear(c0.x, c0.y);
-    if(!slot) return;
-    const startCanon = view.V.slots[slot] && view.V.slots[slot].start;
-    if(!startCanon) return;
-    const dispStart = toDisplay(startCanon.x, startCanon.y);
-    drag = { slot:slot, offX: dispStart.x - w0.x, offY: dispStart.y - w0.y,
-              from: { x:startCanon.x, y:startCanon.y }, id: ev.pointerId };
-    try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
-    showErr('');
-  }
-  function onMove(ev){
-    if(!drag || ev.pointerId !== drag.id) return;
-    const w = ptWorld(ev); if(!w) return;
-    ev.preventDefault();
-    const disp = { x: w.x + drag.offX, y: w.y + drag.offY };
-    /* snap and clamp in CANONICAL space — the space gdSnap's bounds are stated
-       in and the only space the LOS means anything in. view.V.slots[].start is
-       canonical too, so there is nothing to convert back: the marker clicks
-       onto the line under the coach's finger while he is still holding the boy,
-       rather than jumping there when he lets go. */
-    const cn = toCanonical(disp.x, disp.y);
-    const canon = gdSnap(cn.x, cn.y);
-    view.V.slots[drag.slot].start = { x: canon.x, y: canon.y };
-    view.seek(0, true);
-  }
-  function onUp(ev){
-    if(!drag || (ev && ev.pointerId !== drag.id)) return;
-    const d = drag; drag = null;
-    const raw = view.V.slots[d.slot].start;
-    const st = gdSnap(raw.x, raw.y);
-    /* A finger that came down on a boy and lifted without taking him anywhere
-       is a TAP. Committing it anyway wrote a start identical to the book's into
-       GD_STARTS, which lit the ↺ "back to the book's spot" button over a
-       formation that had never left the book. Put him back on his exact
-       canonical spot — gdSnap rounds, and the book's numbers are what the
-       filmstrip and the printed page are drawn from — and commit nothing.
-       Deliberately does NOT set suppressClick either: a tap is still a tap and
-       must fall through to the normal handler. (Taps that land on the marker
-       itself are already excluded from tap-to-run by the click handler's
-       .fld-plr guard; this is the case where the finger caught grass beside
-       him and slotNear() picked him up.) */
-    if(Math.hypot(st.x - d.from.x, st.y - d.from.y) <= GD_TAP){
-      view.V.slots[d.slot].start = { x:d.from.x, y:d.from.y };
-      view.seek(0, true);
-      return;
-    }
-    /* A real drag ended, so the click the browser is about to synthesise from
-       this pointerdown/up pair is not somebody tapping the grass to run the
-       play — it is the tail of the gesture that just moved a boy. */
-    suppressClick = true;
-    view.V.slots[d.slot].start = { x:st.x, y:st.y };
-    const v = gdValidateDrop(cur, d.slot, st.x, st.y);
-    if(v.ok){
-      gdMove(cur, d.slot, st.x, st.y);
-      buzz(14);
-      build();
-    } else {
-      view.V.slots[d.slot].start = { x:d.from.x, y:d.from.y };
-      view.seek(0, true);
-      showErr(v.error);
-      setTimeout(()=>{ if(dropMsg === v.error) showErr(''); }, 2600);
-    }
-  }
-  /* pointercancel is the browser saying it has TAKEN the gesture — a scroll it
-     decided to claim, a system edge swipe, a second finger. It is not a drop,
-     and wiring it to onUp committed the boy to wherever he happened to be at
-     the instant the OS interrupted, which is the one position the coach
-     certainly did not choose. Put him back and write nothing.
-     `touch-action:none` on the stage makes this rare; it does not make it
-     impossible, which is why this reverts rather than trusting. */
-  function onCancel(ev){
-    if(!drag || (ev && ev.pointerId !== drag.id)) return;
-    const d = drag; drag = null;
-    view.V.slots[d.slot].start = { x:d.from.x, y:d.from.y };
-    view.seek(0, true);
-    showErr('');
-  }
 
   function build(){
     if(view){ view.destroy(); view = null; }
-    running = false; dropMsg = '';
-    chips(); dirRow(); callbar();
+    running = false;
+    /* ONE dispSides() result feeds both the toggle rows and the phrase — the
+       two are halves of the same sentence, and computing the sides twice in
+       one render is an invitation for them to disagree. */
+    const sides = dispSides(mirrorNow());
+    chips(); triRow(sides); callbar(sides);
     const h = $('#gdfield',host); h.innerHTML = '';
     const st = el('<div class="stage" style="border-radius:12px;overflow:hidden;position:relative"></div>');
     h.appendChild(st);
-    /* The rejection message is a CHILD of the field, painted over the grass —
-       see .gd-err in styles.css. As a normal-flow <p> under the field it cost
-       two lines of layout height the moment it appeared, and the Game column at
-       375x812 measures exactly 812: SHOW THE KIDS dropped below the fold for
-       the 2.6 seconds the message was up, which is rule 14 with a stopwatch on
-       it. Built here rather than in the template because the innerHTML='' two
-       lines up would eat it; showErr() looks it up fresh for the same reason. */
-    h.insertAdjacentHTML('beforeend','<p class="tiny gd-err" id="gderr" hidden></p>');
     const gp = gdPlayFor(cur);
-    /* Game's field is always the diagram: pinned at MOUNT through opts.angle,
-       because mount() paints the scenery once and setting the angle after it
-       only moved the men — cam grass with birdseye maths on top of it.
-       setMirror() below ends in its own seek, so nothing is left to repaint. */
-    view = new PlayView(st, { rich:true, hideNames: !S.settings.gameNames,
-                              angle:'top', topFit:true });
+    /* The coach's own angle, same as every other field — "I dont like that it
+       now only shows the x and o view" retired the forced diagram along with
+       the drag that needed it. topFit stays: if his stored angle IS the
+       birdseye, the default top window still slices the backfield off this
+       short wide pane, and the RB is the boy the toggles move. */
+    view = new PlayView(st, { rich:true, hideNames: !S.settings.gameNames, topFit:true });
     view.mount(gp, gp.variantList[0], lineupFor(cur.n), null, 'wide');
     view.setMirror(mirrorNow());
     view.onEnd = () => { running = false; };
-    st.addEventListener('pointerdown', onDown);
-    st.addEventListener('pointermove', onMove);
-    st.addEventListener('pointerup', onUp);
     /* The stage has NO size until the screen has been laid out once, and the
-       birdseye camera is measured from the pane (`paneAspect()`), which falls
-       back to 375x460 when it is handed a zero box. So the very first paint of
-       this screen frames the field against an aspect it does not have and
-       slices the backfield off — no QB, no RB, on the screen whose whole point
-       is dragging the RB. Every later build() is fine because the box is real
-       by then, which is exactly what makes it easy to miss. Re-seek once on the
-       next tick, when the layout has happened.
+       camera is measured from the pane (`paneAspect()`), which falls back to
+       375x460 when it is handed a zero box. So the very first paint frames the
+       field against an aspect it does not have. Every later build() is fine
+       because the box is real by then, which is exactly what makes it easy to
+       miss. Re-seek once on the next tick, when the layout has happened.
        A timer, not rAF: rAF suspends when the screen dims (bug 12) and never
        fires at all in the automation pane. */
     setTimeout(()=>{
       if(view && view.svg && view.svg.isConnected && !running) view.seek(0, true);
     }, 0);
-    st.addEventListener('pointercancel', onCancel);
-    st.addEventListener('click', (e)=>{
-      if(suppressClick){ suppressClick = false; return; }
-      if(drag || e.target.closest('.fld-plr[data-slot]')) return;
-      if(running){ view.stop(); view.seek(0, true); setFieldView('top'); running = false; }
+    /* tap the field to run the play, tap again to reset — the one gesture left
+       on the grass now that the boys are moved by the word toggles above it */
+    st.addEventListener('click', ()=>{
+      if(running){ view.stop(); view.seek(0, true); running = false; }
       else { running = true; view.start(); }
     });
   }
@@ -9111,12 +9032,30 @@ function cBoardGame(host, repaint){
     dir = t.dataset.gddir === 'Left' ? 'Left' : 'Right';
     remember(); build(); buzz(10);
   });
+  /* the WR / RB word toggles: tapping the side a boy already stands on is a
+     no-op, tapping the other side flips him (and his twin, for the receivers)
+     through gameday.js — session-local, ↺ takes it all back */
+  on(host,'[data-gdword]','click',(e,t)=>{
+    const key = t.dataset.gdword, want = t.dataset.gdside;
+    if(dispSides(mirrorNow())[key] === want) return;
+    gdToggleFlip(cur, key);
+    build(); buzz(10);
+  });
   on(host,'[data-gdnames]','click',()=>{
     const S2 = load(); S2.settings.gameNames = !S2.settings.gameNames; save();
     build();
   });
   on(host,'[data-gdreset]','click',()=>{ gdReset(cur); build(); buzz(10); });
-  on(host,'[data-gdshow]','click',()=>{ presOpen(cur, cur.variantList[0], mirrorNow()); });
+  /* "and then have it show the kids immediately" — the kids see the play AS
+     CALLED, tweaks included. gdPlayFor() hands presOpen() the flipped
+     formation under its own variant key; with nothing flipped it is the book
+     to the pixel. (The first version deliberately showed the canonical play
+     here; the 24 Aug feedback reversed that on purpose — the whole point of
+     tapping the call together is that the kids then see THAT call.) */
+  on(host,'[data-gdshow]','click',()=>{
+    const gp = gdPlayFor(cur);
+    presOpen(gp, 'gd', mirrorNow());
+  });
 
   build();
 }
@@ -9262,11 +9201,15 @@ function boot(){
       callMirror:callMirror, callBaseDir:callBaseDir,
       progressPct:progressPct, masteredCount:masteredCount, isUnlocked:isUnlocked,
       slotPosAt:slotPosAt, ballPosAt:ballPosAt, sample:sample, reset:reset,
-      /* the Game screen's live drag, sweepable the same way: nothing here is
-         on window, so proving a formation move round-trips correctly and a
-         bad drop is refused needs a handle from outside too. */
-      unprojectGround:unprojectGround, gdMove:gdMove, gdReset:gdReset,
-      gdHasOverride:gdHasOverride, gdPlayFor:gdPlayFor, gdValidateDrop:gdValidateDrop,
+      /* the Game screen's call toggles, sweepable the same way: nothing here
+         is on window, so proving a side-flip round-trips correctly and the
+         derived phrase matches the picture needs a handle from outside too.
+         unprojectGround stays exposed although the drag it served is gone —
+         it is the projection's closed-form inverse, tested at both camera
+         extremes, and the next feature that needs a fingertip on the grass
+         starts here rather than re-deriving it. */
+      unprojectGround:unprojectGround, gdReset:gdReset, gdToggleFlip:gdToggleFlip,
+      gdFlips:gdFlips, gdHasOverride:gdHasOverride, gdPlayFor:gdPlayFor,
       gdDraft:gdDraft, gdCanonical:gdCanonical,
       go:go, SLOT_POS:SLOT_POS, FORMATIONS:FORMATIONS,
       DEFAULT_FORMATION:DEFAULT_FORMATION };
