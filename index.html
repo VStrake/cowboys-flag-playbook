@@ -2322,18 +2322,66 @@ function playerNodeFlat(pid, p, slot){
   return g;
 }
 
+/* ===== pre-tinted kit atlases: the iPad fix (22 Aug, found at a game) =====
+   The kit layer was tinted per boy by an feColorMatrix on a SHEET-SIZED image,
+   so the filter's region was all 1800x1600 of the atlas — Chromium shrugged
+   (0.54ms/frame) and iPad Safari rasterised it the hard way ("it is so slow on
+   my ipad"). Fix: tint ONCE per colour on a canvas at startup — multiply the
+   white kit by the boy's colour, keep the original alpha — and hand each boy a
+   pre-tinted atlas. Zero SVG filters at runtime, which is the most WebKit-proof
+   shape there is. Canvas 2D compositing is sRGB, the same space the old matrix
+   was asserted into, so the colours match.
+
+   The image decode is async and node-building is sync, so views mounted before
+   the cache warms fall back to the old filter markup and keep working; anything
+   mounted after (every real navigation) gets the filterless version. */
+const KIT_TINTS = {};
+let KIT_IMG = null, KIT_READY = false;
+function warmKitTints(){
+  if(KIT_IMG || !USE_SPRITES_ON()) return;
+  const u = sprUrls(); if(!u || !u.kit) return;
+  KIT_IMG = new Image();
+  KIT_IMG.onload = function(){
+    try{
+      PLAYERS.forEach(pl => { kitTintUrl(pl.color); });
+      KIT_READY = true;
+    }catch(e){ /* canvas refused (memory?) — the filter fallback keeps working */ }
+  };
+  KIT_IMG.src = u.kit;
+}
+function kitTintUrl(hex){
+  if(KIT_TINTS[hex]) return KIT_TINTS[hex];
+  if(!KIT_IMG || !KIT_IMG.naturalWidth) return null;
+  const cv = document.createElement('canvas');
+  cv.width = SPRITES.atlas.w; cv.height = SPRITES.atlas.h;
+  const cx = cv.getContext('2d');
+  cx.drawImage(KIT_IMG, 0, 0);
+  cx.globalCompositeOperation = 'multiply';
+  cx.fillStyle = hex;
+  cx.fillRect(0, 0, cv.width, cv.height);
+  /* multiply painted the transparent pixels too — clip back to the kit's own
+     alpha, or every boy wears a full-sheet rectangle of his colour */
+  cx.globalCompositeOperation = 'destination-in';
+  cx.drawImage(KIT_IMG, 0, 0);
+  KIT_TINTS[hex] = cv.toDataURL('image/png');
+  return KIT_TINTS[hex];
+}
+function USE_SPRITES_ON(){ return typeof USE_SPRITES !== 'undefined' && USE_SPRITES; }
+
 function playerNodeSprite(pid, p, slot){
   const tr = traitsFor(pid, slot);
   const pose = poseFor(slot);
   const g = document.createElementNS('http://www.w3.org/2000/svg','g');
   g.setAttribute('class','fld-plr'); g.dataset.slot = slot;
   g.dataset.pose = pose;
+  warmKitTints();
+  const tinted = kitTintUrl(p.color);
   const fid = 'kt' + (++_kitN);
   /* one build for everybody, varied only in HEIGHT, and scaled about his own
      feet so the cleats stay planted on the ground point */
   const hk = (0.965 + ((tr.t * 100) % 7) * 0.011).toFixed(3);
   g.innerHTML =
-      '<defs>' + kitFilter(fid, p.color) + '</defs>'
+      (tinted ? '' : '<defs>' + kitFilter(fid, p.color) + '</defs>')
     + '<g class="ground"><ellipse class="sh" rx="24" ry="24" fill="url(#shadow)"/>'
     +   '<g class="ring"></g><g class="tee" opacity="0">'
     +     '<rect x="-20" y="-30" width="40" height="7" rx="3.5" fill="#FFFFFF"/>'
@@ -2355,7 +2403,7 @@ function playerNodeSprite(pid, p, slot){
     +         '<image class="sp-b" x="0" y="0" width="'+SPRITES.atlas.w+'"'
     +           ' height="'+SPRITES.atlas.h+'"/>'
     +         '<image class="sp-k" x="0" y="0" width="'+SPRITES.atlas.w+'"'
-    +           ' height="'+SPRITES.atlas.h+'" filter="url(#'+fid+')"/>'
+    +           ' height="'+SPRITES.atlas.h+'"'+(tinted ? '' : ' filter="url(#'+fid+')"')+'/>'
     +       '</svg>'
     +     '</g>'
     +   '</g>'
@@ -2367,7 +2415,7 @@ function playerNodeSprite(pid, p, slot){
      eight times per mount */
   const u = sprUrls();
   g.querySelector('.sp-b').setAttribute('href', u.body);
-  g.querySelector('.sp-k').setAttribute('href', u.kit);
+  g.querySelector('.sp-k').setAttribute('href', tinted || u.kit);
   return g;
 }
 
@@ -8426,6 +8474,11 @@ function boot(){
 
   loadRoster();
   load();
+  /* decode the kit atlas and pre-tint the eleven jersey colours NOW, while the
+     user is still looking at the front door — by the first play mount the
+     filterless sprites are ready. Mounted-too-early views fall back to the
+     filter path and still work. */
+  try{ warmKitTints(); }catch(e){}
   /* If a backend is configured, start it and check for the other coaches'
      changes now and then. A sideline has patchy signal, so this retries on an
      interval rather than assuming the first attempt landed. */
