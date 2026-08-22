@@ -8153,7 +8153,7 @@ function undrawnNote(p){
    the mirror image of the play he is about to run is worse than not flipping it
    at all, because they would learn the wrong side and believe they had it. The
    words flip with the picture through swapLR(). */
-function presOpen(play, variant, mirror){
+function presOpen(play, variant, mirror, hideNames){
    stopAllViews();
   mirror = !!mirror;
   const lineup = lineupFor(play.n);
@@ -8284,8 +8284,13 @@ function presOpen(play, variant, mirror){
     }
     view = new PlayView($('#pstage', ov),
       /* zoomOut: the walkthrough framed so tight that the defender a boy was
-         being told to block sat off the edge of the screen */
-      {allTags: idx < 0, inkScale:1.4, loop:true, rich:true, fit:'meet', zoomOut:1.22});
+         being told to block sat off the edge of the screen.
+         hideNames rides in from the Board's own Names setting — "remove the
+         kids names on the Board section when it goes to show the kids"
+         (24 Aug). The focused boy's name still heads the overlay; it is the
+         names ON THE GRASS that follow the toggle, same as the Board field. */
+      {allTags: idx < 0, inkScale:1.4, loop:true, rich:true, fit:'meet', zoomOut:1.22,
+       hideNames: !!hideNames});
     view.mount(play, vName, lineup, idx < 0 ? null : slotAt(idx), 'wide');
     if(mirror) view.setMirror(true);
     header(); rail(); ctl(); railTo();
@@ -8748,7 +8753,7 @@ function cBoardPractice(host, repaint){
     onlyStarred = !onlyStarred; t.classList.toggle('on', onlyStarred); chips(); });
   on(host,'[data-show]','click',()=>{
     if(mode === 'def') return presDefOpen(dcall);
-    presOpen(cur, variant, mirrorNow());
+    presOpen(cur, variant, mirrorNow(), !load().settings.gameNames);
   });
   /* rightRail() as well as build(): leaving MY EYES has to put the transport
      back, and the button's own label is written there */
@@ -9054,7 +9059,7 @@ function cBoardGame(host, repaint){
      tapping the call together is that the kids then see THAT call.) */
   on(host,'[data-gdshow]','click',()=>{
     const gp = gdPlayFor(cur);
-    presOpen(gp, 'gd', mirrorNow());
+    presOpen(gp, 'gd', mirrorNow(), !load().settings.gameNames);
   });
 
   build();
