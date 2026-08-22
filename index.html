@@ -676,6 +676,11 @@ h3.dsp{font-size:22px}
 .fm.pick circle:nth-of-type(2){stroke:var(--silver-lt);stroke-width:5}
 .fm.empty circle:nth-of-type(2){stroke-dasharray:5 4}
 
+/* a parent gets one door, so it should not sit in a two-up grid */
+.doors.one{grid-template-columns:1fr;max-width:420px}
+.linkish{background:none;border:0;padding:0;color:var(--silver-lt);
+  text-decoration:underline;font:inherit;cursor:pointer}
+
 </style>
 </head>
 <body>
@@ -2289,6 +2294,7 @@ const DEFAULT_STATE = {
   dLineup: {},           // defensive slot -> pid
   games: [],             // see ui-game.js — one entry per game, newest last
   liveGame: null,        // id of the game being tracked right now, or null
+  role: null,            // null/'coach' = full app; 'parent' = read-only, one boy
   coach: null,           // who is holding THIS phone — set once, names his edits
   edits: [],             // the change journal, newest last. See journal().
   net: null              // {url,key,team} once a backend is configured
@@ -2347,6 +2353,24 @@ function save(){
 }
 function reset(){ STATE = JSON.parse(JSON.stringify(DEFAULT_STATE)); STATE.lineups.base = Object.assign({}, BASE_LINEUP); STATE.primaries = Object.assign({}, LEARNS); STATE.seed = LINEUP_SEED; save(); }
 
+/* ===== who is holding this phone =====
+   One link goes to every parent. It marks the phone as a parent's, and from then
+   on the app is read-only and pinned to the one boy that dad picked. The coaches'
+   own copy is untouched.
+
+   Be clear about what this is: the whole app is a single HTML file that gets
+   texted around, so a determined parent could edit anything locally, and every
+   boy's first name is in the file regardless. This is not a security boundary
+   and is not pretending to be one. It stops a dad changing the lineup by
+   accident, and it stops eleven families each seeing a coach's console — which
+   is the actual problem. Anything that must be private cannot live in this file
+   at all, which is why contacts never have. */
+function isParent(){ return load().role === 'parent'; }
+function canEdit(){ return !isParent(); }
+function setRole(r){ const S = load(); S.role = (r === 'parent') ? 'parent' : null; save(); }
+/* The boy a parent's copy is pinned to. Coaches have no pin. */
+function pinnedPlayer(){ const S = load(); return S.role === 'parent' ? (S.activePlayer || null) : null; }
+
 /* ===== formations =====
    Eight on the field, chosen from nine jobs. The lineup assigns a boy to a JOB
    and he keeps it; a formation only decides which jobs are on the field right
@@ -2361,6 +2385,7 @@ function activeFormation(){
   return FORMATIONS[k] ? k : DEFAULT_FORMATION;
 }
 function setActiveFormation(k){
+  if(!canEdit()) return false;
   if(!FORMATIONS[k]) return false;
   const S = load(); S.settings.formation = k; save(); return true;
 }
@@ -2403,6 +2428,7 @@ function setCoachName(n){
 function rid(){ return Math.random().toString(36).slice(2, 9); }
 
 function journal(kind, detail){
+  if(!canEdit()) return null;
   const S = load();
   const e = Object.assign({
     id: rid(),
@@ -2483,12 +2509,14 @@ function starterAt(pid, n){
 }
 
 function setPrimary(pid, slot){
+  if(!canEdit()) return;
   const S = load();
   if(S.primaries[pid] === slot) return;
   S.primaries[pid] = slot; journal('learns', {pid:pid, slot:slot}); save();
 }
 
 function setSlot(n, slot, pid){
+  if(!canEdit()) return;
   const S = load();
   if(n === 'base'){
     const prev = S.lineups.base[slot];
@@ -2514,8 +2542,9 @@ function swapInLineup(map, a, b){
   else if(!sa && sb){ map[sb] = a; }
   return map;
 }
-function swapBase(a, b){ const S = load(); swapInLineup(S.lineups.base, a, b); save(); }
+function swapBase(a, b){ if(!canEdit()) return; const S = load(); swapInLineup(S.lineups.base, a, b); save(); }
 function setBaseSlot(slot, pid){
+  if(!canEdit()) return;
   const S = load();
   /* if he is already somewhere, the man he displaces takes his old spot */
   const prev = SLOT_ORDER.find(k => S.lineups.base[k] === pid);
@@ -2532,6 +2561,7 @@ function dLineupGet(){
   return S.dLineup;
 }
 function setDSlot(slot, pid){
+  if(!canEdit()) return;
   const S = load(); const m = dLineupGet();
   const keys = D_SLOTS.map(s => s.k);
   const prev = keys.find(k => m[k] === pid);
@@ -2543,7 +2573,7 @@ function setDSlot(slot, pid){
   save();
 }
 
-function clearPlayOverride(n){ const S = load(); delete S.lineups.byPlay[n]; save(); }
+function clearPlayOverride(n){ if(!canEdit()) return; const S = load(); delete S.lineups.byPlay[n]; save(); }
 
 /* ---- progress ---- */
 const MASTERY = ['watched','lined','assign','quiz'];
@@ -2611,6 +2641,7 @@ function isUnlocked(pid, n){
    Yards are stored as typed in. A negative gain is a loss; a play with
    result:'td' still carries its yards so the totals stay honest. */
 function gameNew(opponent, date){
+  if(!canEdit()) return null;
   const S = load();
   const g = { id: 'g' + (S.games.length + 1) + '-' + String(date || '').replace(/[^0-9]/g,''),
               opponent: String(opponent || '').slice(0,40), date: date || '',
@@ -2630,6 +2661,7 @@ function gameDelete(id){ const S = load();
 
 /* one logged snap */
 function gameLog(id, entry){
+  if(!canEdit()) return null;
   const g = gameById(id); if(!g) return null;
   const e = {
     n: entry.n,                              // play number, or 0 for "other"
@@ -2867,6 +2899,35 @@ function syncFromHash(){
   if(h.indexOf('#s=') !== 0) return false;
   PENDING_SYNC = syncParse(h) || 'bad';
   try{ history.replaceState({name:'doors'}, '', location.pathname + location.search); }catch(e){}
+  return true;
+}
+
+
+/* ===== the parent link =====
+   ONE link for every dad. Not one per child: eleven links to keep straight is
+   work for the coach, and it is the coach's time this is meant to save. The link
+   marks the phone as a parent's, and he picks his own son once on arrival.
+
+   It carries the backend config when there is one, so a parent's copy can RECEIVE
+   the lineup the coaches agreed on. It cannot send: every write path in store.js
+   checks canEdit() first. */
+function parentLink(){
+  const S = load();
+  const base = location.origin + location.pathname;
+  const o = { t:SYNC_TAG, p:1 };
+  if(S.net && S.net.url) o.net = { url:S.net.url, key:S.net.key, team:S.net.team };
+  return (base.indexOf('http') === 0 ? base : '') + '#p=' + b64e(JSON.stringify(o));
+}
+function parentFromHash(){
+  const h = location.hash || '';
+  if(h.indexOf('#p=') !== 0) return false;
+  let o = null;
+  try{ o = JSON.parse(b64d(h.slice(3))); }catch(e){ o = null; }
+  try{ history.replaceState({name:'doors'}, '', location.pathname + location.search); }catch(e){}
+  if(!o || o.t !== SYNC_TAG || !o.p) return false;
+  setRole('parent');
+  /* a parent gets the coaches' live lineup, read-only */
+  if(o.net) syncNetSave(o.net);
   return true;
 }
 
@@ -3196,14 +3257,23 @@ function scrDoors(){
     +     '<p>SBMSA JV Flag &middot; 2026</p>'
     +   '</div>'
     +   nextUp
-    +   '<div class="doors">'
-    +     door('player','player','Player',
-            kid ? 'Pick up where '+esc2(kid.first)+' left off' : 'Learn my job on every play')
-    +     door('coach','clipboard','Coach', 'Swap, playbook, defense, board')
+    +   '<div class="doors'+(isParent()?' one':'')+'">'
+    +     door('player','player', isParent() && kid ? kid.first : 'Player',
+            kid ? (isParent() ? 'His plays, his job on every call'
+                              : 'Pick up where '+esc2(kid.first)+' left off')
+                : 'Learn my job on every play')
+    +     (isParent() ? '' : door('coach','clipboard','Coach', 'Lineup, playbook, defense, board'))
     +   '</div>'
-    +   '<p class="foot">Works with no signal. Everything saves on this phone.</p>'
+    +   (isParent()
+        ? '<p class="foot">Works with no signal. '
+          + (kid ? 'Set up for <b>'+esc2(kid.first)+'</b>. ' : '')
+          + '<button class="linkish" data-notmykid>Not your son?</button></p>'
+        : '<p class="foot">Works with no signal. Everything saves on this phone.</p>')
     + '</div></div></div>');
 
+  on(n,'[data-notmykid]','click',()=>{
+    const S2 = load(); S2.activePlayer = null; save(); go('pick');
+  });
   on(n,'[data-door]','click',(e,t)=>{
     const d = t.dataset.door;
     const S2 = load(); S2.mode = d === 'coach' ? 'coach' : 'player'; save();
@@ -3233,6 +3303,9 @@ function door(k,ic,title,sub){
 
 function scrPick(params){
   const S = load();
+  /* Same screen, different question. A boy is asked who he is; a dad is asked
+     which one is his son, once, and then the app stays on that boy. */
+  const asDad = isParent();
   const cards = PLAYERS.map(p=>{
     const slot = Object.keys(S.lineups.base).find(k=>S.lineups.base[k]===p.id);
     return '<button class="pk" data-pid="'+p.id+'">'+av(p,'lg')
@@ -3240,9 +3313,13 @@ function scrPick(params){
   }).join('');
   const n = el('<div class="scr">'
     + '<div class="top"><button class="ib" data-back aria-label="Back">'+icon('back')+'</button>'
-    + '<div class="grow"><h2 class="dsp">'+'Who are you?'+'</h2></div></div>'
+    + '<div class="grow"><h2 class="dsp">'
+    +   (asDad ? 'Which one is yours?' : 'Who are you?') + '</h2></div></div>'
     + '<div class="wrap pad"><div class="pick">'+cards+'</div>'
-    + '<p class="foot">Tap your name. Your colour is yours all season.</p></div></div>');
+    + '<p class="foot">'
+    +   (asDad ? 'Tap your son. The app stays on him — everything he sees is his job.'
+             : 'Tap your name. Your colour is yours all season.')
+    + '</p></div></div>');
   on(n,'[data-back]','click',()=>go('doors'));
   on(n,'[data-pid]','click',(e,t)=>{
     const S2 = load(); S2.activePlayer = t.dataset.pid; save();
@@ -4320,6 +4397,7 @@ function fieldSideDef(){
 }
 
 function cFieldLineup(host, repaint){
+  cIdentity(host, repaint);
   const D = fieldSideDef();
   const keys = D.slots.map(s => s.k);
   const onField = keys.map(k => D.map[k]).filter(Boolean);
@@ -4468,6 +4546,7 @@ function cFieldLineup(host, repaint){
      what, numbers, colours, minutes. Kept, because it is real work — it just is
      not what a coach needs mid-series, so it goes underneath. */
   cActivity(host, repaint, 6);
+  cShare(host, repaint);
   cRoster(host, repaint);
 }
 
@@ -4594,9 +4673,11 @@ function cActivity(host, repaint, limit){
     + '</div>');
 }
 
-function cLineup(host, repaint){
-  const S = load(), base = S.lineups.base;
-  if(!coachName()){
+/* Who is holding this phone. Asked once, so the change history can name him
+   rather than saying "Someone" — which is the whole question it exists to
+   answer. Shared by every screen that can record a change. */
+function cIdentity(host, repaint){
+  if(coachName()) return;
     host.insertAdjacentHTML('beforeend',
       '<div class="card" style="border-color:#2E7DF7"><p class="lbl">Who is on this phone?</p>'
       + '<p class="tiny muted" style="margin:6px 0 10px">So the other coaches can see who '
@@ -4635,25 +4716,13 @@ function cLineup(host, repaint){
       + '<button class="btn" data-syncdismiss>Keep mine</button></div></div>');
     on(host,'[data-syncaccept]','click',()=>{ syncApply(pend); clearPendingSync(); repaint(); });
     on(host,'[data-syncdismiss]','click',()=>{ clearPendingSync(); repaint(); });
-  }
-  const used = {}; Object.values(base).forEach(v=>{ if(v) used[v]=(used[v]||0)+1; });
-  const dupes = Object.keys(used).filter(k=>used[k]>1);
-  const off = PLAYERS.filter(p=>!used[p.id]);
+}
 
-  host.insertAdjacentHTML('beforeend',
-    '<div class="card"><p class="lbl">The eight on the field</p>'
-    + '<p class="tiny muted" style="margin:6px 0 13px">Flag is 8 on 8 with a real snapper. '
-    + 'Any single play can override this in Playbook.</p>'
-    + '<div class="grid2">'+fieldSlots().map(s=>'<div class="lu"><span class="pos">'+s.k+'</span>'
-        + '<select class="sel" data-slot="'+s.k+'">'+playerOptions(base[s.k])+'</select></div>').join('')+'</div>'
-    + (dupes.length ? '<p class="pill warn" style="margin-top:11px">'
-        + esc2(dupes.map(d=>PLAYER_BY_ID[d].first).join(', ')) + ' is in two places at once</p>' : '')
-    + '<p class="tiny muted" style="margin-top:11px">Rotating: '
-    + (off.length ? esc2(off.map(p=>p.first).join(', ')) : 'nobody') + '</p></div>');
-  on(host,'[data-slot]','change',(e,t)=>{ setSlot('base', t.dataset.slot, t.value); repaint(); });
-
-  cActivity(host, repaint, 8);
-
+/* Sharing: the parent link, the backend, and coach-to-coach setup links. Shared
+   so it cannot be orphaned again — merging Swap and Lineup into one tab left
+   this block sitting in a function nothing called any more, which quietly took
+   the parent link and the whole sync UI off the screen. */
+function cShare(host, repaint){
   /* Backend setup. Only the FIRST coach does this; he then sends a setup link
      and the others are configured by opening it, because asking three people to
      paste a URL and a key correctly on a phone is asking for one of them to be
@@ -4706,6 +4775,36 @@ function cLineup(host, repaint){
       setTimeout(repaint, 900); });
   });
 
+  /* Parents. ONE link for all of them — not one per child. Eleven links to keep
+     straight is work for the coach, and his time is the whole point. Each dad
+     picks his own son once when he opens it. */
+  host.insertAdjacentHTML('beforeend',
+    '<div class="card"><p class="lbl">Send it to the parents</p>'
+    + '<p class="tiny muted" style="margin:6px 0 11px">One link, send it to every dad. '
+    + 'Each one taps his own son when he opens it, and then it stays on that boy. '
+    + 'They can watch the plays but cannot change anything.</p>'
+    + '<div class="row" style="gap:8px;flex-wrap:wrap">'
+    + '<button class="btn go" data-plink>Copy the parent link</button>'
+    + '<button class="btn" data-plinkshow>Show it</button></div>'
+    + '<div data-plinkbox hidden style="margin-top:11px">'
+    + '<textarea class="inp" data-plinktext readonly rows="3" style="width:100%;font-size:11px;'
+    + 'font-family:ui-monospace,Menlo,monospace"></textarea></div></div>');
+  const showPlink = () => {
+    const box = host.querySelector('[data-plinkbox]'), ta = host.querySelector('[data-plinktext]');
+    if(!box || !ta) return;
+    box.hidden = false; ta.value = parentLink(); ta.focus(); ta.select();
+  };
+  on(host,'[data-plink]','click',(e,t)=>{
+    const link = parentLink();
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(link).then(()=>{
+        t.textContent = 'Link copied';
+        setTimeout(()=>{ t.textContent = 'Copy the parent link'; }, 1700);
+      }, showPlink);
+    } else showPlink();
+  });
+  on(host,'[data-plinkshow]','click',showPlink);
+
   /* Sync. Three coaches on three phones with no server between them, so the
      handoff is a link: whoever made the change sends it, the others tap it. */
   host.insertAdjacentHTML('beforeend',
@@ -4744,8 +4843,8 @@ function cLineup(host, repaint){
     repaint();
   });
 
-  cRoster(host, repaint);
 }
+
 
 /* The roster work: who is learning what, numbers, colours, minutes played,
    and the rules. Shared by the old Lineup tab and the new field editor —
@@ -5166,6 +5265,13 @@ function go(name, params, fromPop){
     params = null;
   }
   if(name === 'plays' && !load().activePlayer){ name = 'doors'; params = null; }
+  /* A parent's copy has no coach console. Blocked in the ROUTER, not by hiding
+     the door — a stale history entry, a bookmark or a typed #coach would all
+     have walked straight in otherwise. */
+  if(isParent() && (name === 'coach' || name === 'sheet')){
+    name = load().activePlayer ? 'plays' : 'pick';
+    params = null;
+  }
   const fn = SCREENS[name]; if(!fn) return;
   stopAllViews();
   const root = document.getElementById('app');
@@ -5211,6 +5317,7 @@ function boot(){
       setFieldView:setFieldView, fieldView:fieldView, stopAllViews:stopAllViews,
       frameCaption:frameCaption, staticFrame:staticFrame,
       syncCode:syncCode, syncParse:syncParse, syncApply:syncApply, syncPayload:syncPayload,
+      isParent:isParent, canEdit:canEdit, setRole:setRole, parentLink:parentLink,
       NET:NET, syncPump:syncPump, syncNetSave:syncNetSave, journal:journal, keyIsPrivileged:keyIsPrivileged,
       journalMerge:journalMerge, editSentence:editSentence, setCoachName:setCoachName,
       coachName:coachName, setBaseSlot:setBaseSlot, setDSlot:setDSlot,
@@ -5230,6 +5337,12 @@ function boot(){
       });
     }
   }catch(e){}
+  /* The parent link. ONE link goes to every dad; opening it marks this copy as
+     a parent's and sends him to pick his son. Done before the router so he never
+     sees a coach door at all. */
+  let toPick = false;
+  try{ toPick = parentFromHash(); }catch(e){}
+
   /* A setup link texted from another coach's phone. Nothing is applied yet —
      this only decides which screen opens, so the coach sees what he is
      accepting before his lineup moves. */
@@ -5238,6 +5351,11 @@ function boot(){
   /* A reload always opens the front door. The browser will happily restore a
      stale history entry and drop a six year old into Coach mode otherwise. */
   try{ history.replaceState({name:'doors'}, '', '#doors'); }catch(e){}
+  if(toPick){
+    try{ history.replaceState({name:'pick'}, '', '#pick'); }catch(e){}
+    go(load().activePlayer ? 'plays' : 'pick', null, true);
+    return;
+  }
   if(toSync){
     /* history has to agree with what is on screen, or Back exits the app from
        the first screen the coach ever sees on this link. */
