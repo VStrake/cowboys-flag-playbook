@@ -101,9 +101,15 @@ h3.dsp{font-size:22px}
 .stage svg{display:block;width:100%;height:100%}
 .stage.hero{box-shadow:inset 0 -26px 38px -18px rgba(0,0,0,.55)}
 .fld-plr,.fld-def{transition:opacity .28s var(--ease)}
-.fld-plr.dim{opacity:.74}
-.fld-plr.dim .sh{opacity:.14}
-.fld-def.dim{opacity:.45}
+/* Focus dimming. These were .74 and .45 — so slight that in the one-boy-at-a-time
+   walkthrough a coach pointing at a phone still had to say "no, THAT one". The
+   whole job of this mode is that a six year old finds himself instantly, so
+   everyone else drops most of the way out. No CSS filters: grayscale() on eight
+   moving billboards costs real frames on a phone, and opacity is enough. */
+.fld-plr.dim{opacity:.26}
+.fld-plr.dim .sh{opacity:.06}
+.fld-plr.dim .numwrap{opacity:.4}
+.fld-def.dim{opacity:.14}
 /* who am i — floats over the field, costs no vertical space */
 .ident{position:absolute;left:12px;bottom:16px;display:flex;align-items:center;gap:9px;
   background:rgba(255,255,255,.93);border-radius:999px;padding:5px 14px 5px 5px;
@@ -1817,11 +1823,25 @@ class PlayView {
       const old = d.querySelector('.mark'); if(old) old.remove();
       if(his){
         const col = this.focusColor();
+        /* Two rings and a tinted disc, all in the BLOCKER's own colour, so the
+           answer to "who am I getting in front of" is the one loud thing on a
+           quietened field. A single thin outline did not survive being looked
+           at on a phone in sunlight. */
         d.insertAdjacentHTML('afterbegin',
-          '<g class="mark"><ellipse rx="26" ry="10" fill="none" stroke="' + col
-          + '" stroke-width="4.5" stroke-linecap="round">'
-          + '<animate attributeName="rx" values="24;30;24" dur="1.6s" repeatCount="indefinite"/>'
-          + '<animate attributeName="stroke-opacity" values="1;.45;1" dur="1.6s" repeatCount="indefinite"/>'
+          '<g class="mark">'
+          + '<ellipse rx="30" ry="12" fill="' + col + '" fill-opacity=".30" stroke="none">'
+          +   '<animate attributeName="rx" values="28;35;28" dur="1.6s" repeatCount="indefinite"/>'
+          +   '<animate attributeName="fill-opacity" values=".34;.16;.34" dur="1.6s" repeatCount="indefinite"/>'
+          + '</ellipse>'
+          + '<ellipse rx="30" ry="12" fill="none" stroke="' + col
+          +   '" stroke-width="7" stroke-linecap="round">'
+          +   '<animate attributeName="rx" values="28;35;28" dur="1.6s" repeatCount="indefinite"/>'
+          +   '<animate attributeName="stroke-opacity" values="1;.55;1" dur="1.6s" repeatCount="indefinite"/>'
+          + '</ellipse>'
+          /* a dark liner under the bright ring, so a pale jersey colour still
+             reads against grass */
+          + '<ellipse rx="30" ry="12" fill="none" stroke="rgba(6,18,10,.55)" stroke-width="1.6">'
+          +   '<animate attributeName="rx" values="31.5;38.5;31.5" dur="1.6s" repeatCount="indefinite"/>'
           + '</ellipse></g>');
       }
     });
@@ -1834,13 +1854,39 @@ class PlayView {
   }
 
   /* which drawn defender this boy is responsible for, as an index into DEF */
+  /* Which drawn defender this boy is responsible for, as an index into DEF.
+     derive.js assigns `man` geometrically — the nearest defender to where a
+     drawn block path ENDS, within 70px. That only ever caught two to four of
+     the eight: a guard whose job is "get in front of whoever is over you" has a
+     short block path that ends nowhere near a defender, so he got no man and
+     therefore no highlight at all. Making the ring bolder does nothing for a
+     ring that was never drawn.
+
+     So: fall back to the nearest defender to where he LINES UP. That is also
+     the truthful answer for a lineman — the man over you is the man you block —
+     and it is the answer a six year old needs when he asks "which one?". Only
+     blockers get the fallback; a receiver running a route is not responsible
+     for anybody, and inventing a man for him would be a lie. */
   manFor(slot){
     if(!slot || !this.V) return null;
     const s = this.V.slots[slot]; if(!s) return null;
     const leg = (s.legs || []).find(l => l.man && (l.k === 'block' || l.k === 'screen'));
-    if(!leg) return null;
-    const i = DEF_INDEX[leg.man];
-    return i == null ? null : i;
+    if(leg){
+      const i = DEF_INDEX[leg.man];
+      if(i != null) return i;
+    }
+    const blocks = (s.legs || []).some(l => l.k === 'block' || l.k === 'screen');
+    if(!blocks) return null;
+    const st = s.start; if(!st) return null;
+    let best = null, bestD = Infinity;
+    DEF.forEach((d, i) => {
+      /* straight-line distance in field space; the defence lines up across from
+         the offence so the nearest man is unambiguous for interior blockers */
+      const dx = d.x - st.x, dy = d.y - st.y;
+      const dist = dx*dx + dy*dy;
+      if(dist < bestD){ bestD = dist; best = i; }
+    });
+    return best;
   }
   focusColor(){
     const pid = this.lineup && this.lineup[this.focus];
@@ -1870,11 +1916,15 @@ class PlayView {
     if(this.mode === 'wide' || fieldView() === 'top'){
       const w = this._wideW || FIELD.WIDE_W;
       if(fieldView() === 'top'){
-        const tw = Math.max(760, Math.min(900, (this._wideW || 800) + 90));
+        const tw = Math.max(760, Math.min(900, (this._wideW || 800) + 90))
+                 * (this.opts.zoomOut || 1);
         return clampCam(500, 250, tw, tw/a);
       }
       const cy = this.opts.allTags ? 300 : 352;
-      return clampCam(this._wideCX || 500, cy, w, w/a);
+      /* zoomOut pulls the camera back for the walkthrough: showing a boy his job
+         is useless if the man he is running at is cropped off the screen. */
+      const z = this.opts.zoomOut || 1;
+      return clampCam(this._wideCX || 500, cy, w*z, (w*z)/a);
     }
     const w = FIELD.NEAR_W;
     const subject = this.focus || carrierAt(this.V, t);
@@ -2983,7 +3033,7 @@ const SLOT_NAME    = Object.fromEntries(SLOTS.map(s=>[s.k,s.name]));
 
 /* The call is translated. Coach says "Ranger Larry-Go Sweep", the boy sees
    SWEEP. Blast is two different plays, so it keeps its direction. */
-const KID_NAME = { 1:'BLAST RIGHT', 2:'BLAST LEFT', 3:'KEEP', 4:'SWEEP', 5:'SNEAK', 6:'REVERSE', 7:'JET' };
+const KID_NAME = { 1:'BLAST RIGHT', 2:'BLAST LEFT', 3:'DART', 4:'SWEEP', 5:'SNEAK', 6:'REVERSE', 7:'JET' };
 function kidName(p){ return KID_NAME[p.n] || p.concept.toUpperCase(); }
 
 function av(p,size){
@@ -4804,7 +4854,9 @@ function presOpen(play, variant){
     if(view) view.destroy();
     $('#pstage', ov).innerHTML = '';
     view = new PlayView($('#pstage', ov),
-      {allTags: idx < 0, inkScale:1.4, loop:true, rich:true, fit:'meet'});
+      /* zoomOut: the walkthrough framed so tight that the defender a boy was
+         being told to block sat off the edge of the screen */
+      {allTags: idx < 0, inkScale:1.4, loop:true, rich:true, fit:'meet', zoomOut:1.22});
     view.mount(play, vName, lineup, idx < 0 ? null : slotAt(idx), 'wide');
     header(); rail(); ctl(); railTo();
     $('[data-presangle]', ov).textContent = angleLabel();
